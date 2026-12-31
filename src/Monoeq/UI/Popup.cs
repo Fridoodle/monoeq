@@ -162,17 +162,19 @@ internal sealed class Popup : Form
         });
     }
 
-    // Opening the window switches both sides on again.
+    // Opening the window switches both sides on again. Always written, because a window that was killed while listening
+    // leaves echo cancelling paused.
     void SwitchOn()
     {
+        if (headset.Device == null && mic.Device == null) return;
         var off = new[] { headset, mic }.Where(s => s.Device is { Bypass: true }).ToList();
-        if (off.Count == 0) return;
         foreach (var side in off) side.Device = side.Device! with { Bypass = false };
         if (Try(Write)) return;
         foreach (var side in off) side.Device = side.Device! with { Bypass = true };
     }
 
-    void Write() => store.Write(new[] { headset.Device, mic.Device }.OfType<Device>());
+    // The own voice on the headset counts as echo, so that is not cancelled while listening.
+    void Write() => store.Write(new[] { headset.Device, mic.Device }.OfType<Device>(), pauseEcho: listener != null);
 
     static string NewName(Kind kind) => kind == Kind.Mic ? "Voice" : "Music";
 
@@ -341,12 +343,13 @@ internal sealed class Popup : Form
     {
         (string, string)? wanted = listen.Checked && mic.Device is { } m && headset.Device is { } h ? (m.Id, h.Id) : null;
         if (wanted == listeningTo) return;
+        bool paused = listener != null;
         listener?.Dispose();
         listener = null;
         listeningTo = wanted;
-        if (wanted is not var (from, to)) return;
+        if (wanted is not var (from, to)) { if (paused) Try(Write); return; }
         listener = new AudioDevices.Listener(from, to);
-        if (listener.Playing) { ticker.Enabled = true; return; }
+        if (listener.Playing) { ticker.Enabled = true; Try(Write); return; }
         listen.Checked = false;
         Feedback("The microphone cannot be played on the headset.");
         Place();
@@ -392,6 +395,7 @@ internal sealed class Popup : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         base.OnFormClosed(e);
+        listen.Checked = false; // also turns echo cancelling on again
         if (e.CloseReason != CloseReason.UserClosing || new[] { headset, mic }.All(s => Warning(s, out _).Length > 0)) return;
         Hide(); // the first notification takes a moment
         Notification.Show("monoeq is still running in the background", "Your sound settings stay active. Open monoeq to change them.");

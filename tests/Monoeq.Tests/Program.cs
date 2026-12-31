@@ -120,6 +120,9 @@ Test("microphone settings", () =>
     string config = File.ReadAllText(Path.Combine(root, "voice", "config.txt"));
     Equal(1, config.Split("\nMic: ").Length - 1);
     Equal(true, config.EndsWith("Preamp: 2 dB\r\nMic: Noise full Echo on Level on\r\n"));
+    store.Write([new(mic, Kind.Mic, "Voice")], pauseEcho: true);
+    Equal(true, File.ReadAllText(Path.Combine(root, "voice", "config.txt")).EndsWith("Mic: Noise full Echo off Level on\r\n"));
+    Equal(on, store.Load(Kind.Mic, "Voice").Mic);
     store.Write([new(mic, Kind.Mic, "Voice", Bypass: true)]);
     Equal(false, File.ReadAllText(Path.Combine(root, "voice", "config.txt")).Contains("\nMic: "));
 });

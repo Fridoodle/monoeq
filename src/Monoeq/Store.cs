@@ -91,8 +91,9 @@ public sealed partial class Store(string folder)
     }
 
     /// <summary>Writes config.txt for exactly these devices. The engine picks it up by itself.</summary>
+    /// <param name="pauseEcho">Leaves echo cancelling out for now. The profiles keep their setting.</param>
     /// <returns>Problems with profiles, one text each. Such a device passes sound through unchanged.</returns>
-    public IReadOnlyList<string> Write(IEnumerable<Device> devices)
+    public IReadOnlyList<string> Write(IEnumerable<Device> devices, bool pauseEcho = false)
     {
         var problems = new List<string>();
         var text = new StringBuilder(Header + "\r\n");
@@ -113,7 +114,9 @@ public sealed partial class Store(string folder)
                 if (cut > 0) text.Append(new Preamp(-cut)).Append("\r\n");
                 // Copied in, not included, so a profile edited by hand is checked too and one write changes everything.
                 // The microphone always gets its line, because that also switches the limiter on.
-                text.Append(eq with { Mic = device.Kind == Kind.Mic ? eq.Mic ?? new MicSettings() : null });
+                var voice = eq.Mic ?? new MicSettings();
+                if (pauseEcho) voice = voice with { Echo = false };
+                text.Append(eq with { Mic = device.Kind == Kind.Mic ? voice : null });
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
             {

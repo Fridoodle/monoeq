@@ -23,7 +23,7 @@ Built in `src/Monoeq/UI`, with controls ported from MonoClip. Reworked on 2027-0
 - **Closing** shows a Windows notification that monoeq is still running in the background, unless neither side is active. The process itself ends. `Notification.cs` needs the Windows SDK projection, which adds 25 MB to the program folder.
 - **Position** is not remembered after closing. A second start brings the open window to the front.
 - **On, not Bypass:** in the live test the user had switched Bypass on and heard no effect. The switch is now positive and a line says when a side is off. The code and `config.txt` still say bypass.
-- **Listen** plays the microphone on the headset, as apps hear it, until it is switched off or the window closes. With Remove echo on, the voice sounds a little weaker there than for others (2 dB in a test), because its own playback counts as echo.
+- **Listen** plays the microphone on the headset, as apps hear it, until it is switched off or the window closes. Echo cancelling is paused meanwhile, because the voice's own playback counts as echo; the switch and the settings file keep their value, only `config.txt` changes. Every start writes `config.txt` again, in case the window was killed while listening.
 - **Remove noise, Remove echo, Even volume** (in the config: Noise, Echo, Level) are stored in the microphone's settings file.
 - **No delay:** changes are written at once, not after 500 ms as in MonoClip, because the engine reloads within 10 ms.
 - **One headset and one mic.** Choosing another device moves the settings to it. The user sees no profiles; `Store.cs` still keeps one text file per side ("Voice", "Music") and calls it a profile.
