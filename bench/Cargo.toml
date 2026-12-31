@@ -1,0 +1,39 @@
+# Offline noise reduction test. Not shipped. Run: bash run.sh
+[package]
+name = "bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# One model per build, so size and RAM belong to that model alone.
+[features]
+rnnoise = ["dep:nnnoiseless"]
+# Official RNNoise 0.2 C code with the weights of 2025-01-30, full and sparse.
+rnnoise2 = ["dep:cc"]
+rnnoise2_little = ["dep:cc"]
+dpdfnet2 = ["dep:dc-denoise"]
+# The size (_b, _s or _m) comes from the label on the command line.
+fastenhancer = ["dep:ort"]
+dfn3 = ["dep:deep_filter", "dep:ndarray"]
+
+[dependencies]
+hound = "3.5"
+nnnoiseless = { version = "=0.5.2", default-features = false, optional = true }
+dc-denoise = { path = "third_party/dpdfnet2/crates/dc-denoise", optional = true }
+deep_filter = { path = "third_party/deepfilternet/libDF", default-features = false, features = ["tract", "default-model"], optional = true }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"], optional = true }
+ndarray = { version = "0.15", optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# As in its own repo. For every crate, DeepFilterNet3 would take over 6 minutes to compile.
+[profile.release.package.dc-denoise]
+codegen-units = 1
+
+[workspace]
+exclude = ["third_party"]

@@ -16,3 +16,7 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2026-12-31: Breaking DRM playback is not an acceptable side effect. Why: user's requirement.
 - 2026-12-31: Ship only the parts that are needed, as light as possible. Why: user's request.
 - 2026-12-31: Final engine choice: an unsigned, trimmed fork of Equalizer APO. Replaces "no fork" and "breaking DRM playback is not acceptable" from the same day. Pass condition: Spotify still plays on the user's PC. Why: user accepts the remaining DRM risk.
+- 2026-12-31: The noise test also covers the official RNNoise 0.2 weights of 2025-01-30, full and little. Why: user's request to look for better RNNoise weights.
+- 2026-12-31: DeepFilterNet3 is the noise reduction model. Why: user's choice after the blind listen, over DPDFNet2 and three RNNoise versions. Accepted cost: about 25 MB and more CPU than RNNoise.
+- 2026-12-31: FastEnhancer Small (48 kHz) is the noise reduction model. Replaces DeepFilterNet3 from the same day. Why: user's choice after listening; it also has 9 ms less delay.
+- 2026-12-31: Final noise reduction choice: DeepFilterNet3 as the main model and RNNoise 0.2 "little" as the light version, both in the program. Replaces FastEnhancer Small from the same day. Why: user's choice after seeing the CPU figures.
