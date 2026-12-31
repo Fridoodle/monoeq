@@ -12,6 +12,10 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <Product>monoeq</Product>
+    <AssemblyTitle>monoeq</AssemblyTitle>
+    <ApplicationIcon>monoeq.ico</ApplicationIcon>
     <AssemblyName>monoeq</AssemblyName>
     <RootNamespace>Monoeq</RootNamespace>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -19,6 +23,11 @@
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="monoeq.ico" LogicalName="monoeq.ico" />
+    <!-- For notifications, which need a file. -->
+    <Content Include="monoeq.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Only used for one notification. Compiled ahead it would be 30 MB larger. -->
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
     <InternalsVisibleTo Include="Monoeq.Tests" />
   </ItemGroup>
 </Project>

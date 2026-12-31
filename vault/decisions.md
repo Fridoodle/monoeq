@@ -33,3 +33,4 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2027-01-01: Opening the app switches the processing on. Why: user's request.
 - 2027-01-01: Closing the window shows a Windows notification that monoeq is still running in the background. Why: user's request.
 - 2027-01-01: Echo cancelling is paused while Listen is on. Why: user's request; it interferes with the played-back voice.
+- 2027-01-01: The program icon is a clean curve with three dots, black and white, without MonoClip's corner brackets. Why: user's request.

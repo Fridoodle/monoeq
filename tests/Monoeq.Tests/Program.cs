@@ -185,6 +185,13 @@ Test("engine check names the first obstacle", () =>
     registry[capture + @"\FxProperties|{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5"] = 1;
     Next("turned off", "", 0);
 });
+Test("setup command", () =>
+{
+    Equal($"-NoProfile -ExecutionPolicy Bypass -File \"C:\\Program Files\\monoeq\\install.ps1\" -Headset {headset} -Mic {mic}",
+        EngineSetup.Arguments(@"C:\Program Files\monoeq\install.ps1", headset, mic));
+    Equal("-NoProfile -ExecutionPolicy Bypass -File \"a\" -Mic " + mic, EngineSetup.Arguments("a", null, mic));
+    Throws<FormatException>(() => EngineSetup.Arguments("a", headset + " -Trace", mic));
+});
 // Never shown, so it does not open a microphone. The devices are made up and count as not connected.
 Test("popup", () =>
 {

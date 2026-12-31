@@ -1,0 +1,14 @@
+monoeq - https://github.com/Fridoodle/monoeq
+
+This program comes with absolutely no warranty. The files installed here are distributed under the GNU General
+Public License, version 3, printed below. The complete source code, with the scripts that build it, is at the address
+above, under the tag of this version.
+
+The audio engine (monoeq-engine.dll) is a modified version of Equalizer APO, copyright (C) 2012-2025 Jonas Thedering
+and others, GPL-2.0-or-later, https://sourceforge.net/projects/equalizerapo/. The changes are listed in
+engine/README.md of the source code. It contains libHybridConv, copyright (C) Christian Borss, LGPL-2.0-or-later
+(used here under the GPL, as its section 3 allows), and FFTW, copyright (c) Matteo Frigo and Massachusetts Institute of Technology, GPL-2.0-or-later.
+
+Parts of monoeq.exe come from MonoClip and MonoShare by the same author, GPL-2.0-or-later.
+
+The licences of all other parts follow.

@@ -25,7 +25,7 @@ internal sealed class Popup : Form
     readonly StepSlider noise = new("Off", "Light", "Full");
     readonly MonoToggle active = new(), echo = new(), levelling = new();
     readonly IconToggle listen = new("\uE7F6") { AccessibleName = "Listen to the microphone" };
-    readonly MonoButton files;
+    readonly MonoButton files, setUp;
     readonly ToolTip tips = new();
     readonly CurveView curve = new() { AccessibleName = "Equalizer" };
     readonly LevelBar level = new() { AccessibleName = "Microphone level" };
@@ -45,6 +45,7 @@ internal sealed class Popup : Form
     {
         this.store = store;
         open = mic;
+        using (var icon = typeof(Popup).Assembly.GetManifestResourceStream("monoeq.ico")!) Icon = new Icon(icon);
         Text = "monoeq"; BackColor = Look.Page; ForeColor = Look.Text; Font = Look.Body(); AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; KeyPreview = true;
         ClientSize = new Size(LogicalToDeviceUnits(LogicalWidth), LogicalToDeviceUnits(480));
@@ -55,6 +56,7 @@ internal sealed class Popup : Form
         foreach (var (_, button) in tabs) button.AccessibleRole = AccessibleRole.PageTab;
         page.Add(new Row([.. tabs.Select(t => t.Button)]));
         page.Add(warning);
+        setUp = MakeButton("Set up", SetUp); page.Add(new Row(setUp));
         StyleCombo(device); page.Add(new Card("Device", device, 250));
         micBlocks =
         [
@@ -105,6 +107,29 @@ internal sealed class Popup : Form
         LoadDevices();
         SwitchOn();
         Fill();
+    }
+
+    async void SetUp()
+    {
+        if (MessageBox.Show(this, "monoeq will be set up for the chosen microphone and headset. All sound stops for a few seconds.\n\n"
+            + "Windows will then also load audio effects that are not signed by Microsoft. A few apps with copy protection may refuse to play because of this. Uninstalling monoeq undoes it.",
+            "monoeq", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+        // Windows audio restarts, so nothing may hold on to a device.
+        listen.Checked = false;
+        meter?.Dispose(); meter = null;
+        page.Enabled = false;
+        Feedback("Setting up…");
+        Place();
+        string result;
+        try { result = await EngineSetup.Run(headset.Device?.Id, mic.Device?.Id); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or FormatException) { result = e.Message; }
+        if (IsDisposed) return;
+        page.Enabled = true;
+        meterFor = null; // opens the microphone again
+        LoadDevices();
+        Fill();
+        Feedback(result.Length > 0 ? result : "Ready. Apps that were already playing or recording may need a restart.");
+        Place();
     }
 
     static MonoButton IconButton(string glyph, string name, Action click)
@@ -229,6 +254,9 @@ internal sealed class Popup : Form
             if (selected < 0 && any) { selected = names.Count; names.Add("Not connected"); }
             FillCombo(device, names, selected);
             warning.Text = Warning(open, out var eq);
+            // Also repairs what was changed in Windows Settings.
+            page.SetShown(setUp.Parent!, EngineSetup.Available && open.Device is { } o && open.Connected.Any(c => c.Id == o.Id)
+                && EngineCheck.Problem(open.Kind, o.Id, EngineCheck.Read) != null);
             active.Checked = open.Device is { Bypass: false }; active.Enabled = any;
 
             // Without a profile the curve is flat. A profile that cannot be read has none.
@@ -380,7 +408,8 @@ internal sealed class Popup : Form
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
-        if (!placed || new[] { headset, mic }.All(s => AudioDevices.List(s.Kind).SequenceEqual(s.Connected))) return;
+        // While setting up, Windows audio is away for a moment.
+        if (!placed || !page.Enabled || new[] { headset, mic }.All(s => AudioDevices.List(s.Kind).SequenceEqual(s.Connected))) return;
         LoadDevices();
         Fill();
     }

@@ -21,6 +21,8 @@ Built in `src/Monoeq/UI`, with controls ported from MonoClip. Reworked on 2027-0
 - **First start:** a microphone without settings gets full noise reduction, echo, even volume and Studio, and this is written at once. The headset starts flat.
 - **On at every start:** opening the window switches both sides on again, also when they were switched off before.
 - **Closing** shows a Windows notification that monoeq is still running in the background, unless neither side is active. The process itself ends. `Notification.cs` needs the Windows SDK projection, which adds 25 MB to the program folder.
+- **Icon:** a black rounded tile with a white curve and three dots, like the EQ view. Made by `tools/make-icon.py`.
+- **Set up** button under the warning line, only when the engine needs it, see [[architecture]].
 - **Position** is not remembered after closing. A second start brings the open window to the front.
 - **On, not Bypass:** in the live test the user had switched Bypass on and heard no effect. The switch is now positive and a line says when a side is off. The code and `config.txt` still say bypass.
 - **Listen** plays the microphone on the headset, as apps hear it, until it is switched off or the window closes. Echo cancelling is paused meanwhile, because the voice's own playback counts as echo; the switch and the settings file keep their value, only `config.txt` changes. Every start writes `config.txt` again, in case the window was killed while listening.

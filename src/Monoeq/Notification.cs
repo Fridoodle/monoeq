@@ -15,7 +15,11 @@ static class Notification
         try
         {
             // A program without an installer package needs this name before Windows shows its notifications.
-            using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + AppId)) key.SetValue("DisplayName", "monoeq");
+            using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + AppId))
+            {
+                key.SetValue("DisplayName", "monoeq");
+                key.SetValue("IconUri", Path.Combine(AppContext.BaseDirectory, "monoeq.png"));
+            }
             var content = new XmlDocument();
             content.LoadXml("<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual><audio silent='true'/></toast>");
             var texts = content.GetElementsByTagName("text");

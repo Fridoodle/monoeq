@@ -34,7 +34,9 @@ From an elevated PowerShell. Both restart Windows audio. The ids are the subkey 
 
 Install backs up every device value it changes in `HKLM\SOFTWARE\monoeq\Backup`, copies the DLL to
 `%ProgramFiles%\monoeq`, and sets `DisableProtectedAudioDG=1`. Restore puts all of that back and keeps
-`%ProgramData%\monoeq`. A device that already has an effect attached is refused. `-MicSlot` chooses
+`%ProgramData%\monoeq`. Installing again restores the old devices first. One of the two ids can be left out. A device
+that already has an effect attached is left out with a warning. The same script ships in the program folder, where the
+DLL is already in place and warnings also go to `setup-messages.txt`. `-MicSlot` chooses
 between the mode slot (6, default) and the stream slot (5). `-Trace` turns on the engine log,
 `C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp\monoeq.log`.
 

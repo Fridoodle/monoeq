@@ -1,7 +1,9 @@
-# Attaches the built engine to one headset and one mic, or restores both. Needs admin rights, restarts Windows audio.
+# Attaches the engine to one headset and one mic, or restores both. Needs admin rights, restarts Windows audio.
+# Also ships beside monoeq.exe, which runs it for its Set up button. Devices attached before are restored first.
+[CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
-	[Parameter(Mandatory, ParameterSetName = 'Install')][ValidatePattern('^\{[0-9a-fA-F-]{36}\}$')][string]$Headset,
-	[Parameter(Mandatory, ParameterSetName = 'Install')][ValidatePattern('^\{[0-9a-fA-F-]{36}\}$')][string]$Mic,
+	[Parameter(ParameterSetName = 'Install')][ValidatePattern('^\{[0-9a-fA-F-]{36}\}$')][string]$Headset,
+	[Parameter(ParameterSetName = 'Install')][ValidatePattern('^\{[0-9a-fA-F-]{36}\}$')][string]$Mic,
 	# Slot 6 should give the microphone one engine for all apps, slot 5 gives it one per app.
 	[Parameter(ParameterSetName = 'Install')][ValidateSet(5, 6)][int]$MicSlot = 6,
 	[Parameter(ParameterSetName = 'Install')][switch]$Trace,
@@ -14,8 +16,9 @@ $appKey = 'SOFTWARE\monoeq'
 $app = "HKLM:\$appKey"
 $audio = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio'
 $devices = 'SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio'
-$files = "$env:ProgramFiles\monoeq"
-$config = "$env:ProgramData\monoeq"
+# Not from the environment, which a 32-bit setup program passes on with other folders.
+$files = "$([Environment]::GetFolderPath('ProgramFiles'))\monoeq"
+$config = "$([Environment]::GetFolderPath('CommonApplicationData'))\monoeq"
 $preMix = '{CF98FB58-6959-422A-91F6-4FD09ED29C65}'
 $postMix = '{559F8AF8-7DF3-4B6E-8D8B-5D51369582D7}'
 $fx = 'FxProperties\{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}'
@@ -26,6 +29,17 @@ $enhancementsOff = 'FxProperties\{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5'
 # With another pack, such as Voice Clarity on microphones, Windows never loads the engine.
 $effectPack = 'Properties\{c876062a-a276-4ed6-b15b-3962e69007f8},2'
 $deviceDefault = '{00D5B26C-4D0F-4A83-BB69-C2F12DC5FB10}'
+
+# In the installed program the DLL is already in place, and the setup program owns the files.
+$shipped = $PSScriptRoot -eq $files
+# monoeq.exe cannot read the output of an elevated process, so it shows this file. Only administrators can write there.
+$messages = "$files\setup-messages.txt"
+if ($shipped) { Remove-Item $messages -ErrorAction SilentlyContinue }
+function Write-Message([string]$text) {
+	Write-Warning $text
+	if ($shipped) { Add-Content $messages $text -Encoding UTF8 }
+}
+trap { Write-Message "$_"; break }
 
 function Open-Part([string]$device, [string]$part) {
 	# Administrators may set values here but not create keys, so ask for no more than that.
@@ -100,7 +114,7 @@ function Restore-All {
 	if (Test-Path "$files\monoeq-engine.dll") {
 		$p = Start-Process regsvr32 "/s /u `"$files\monoeq-engine.dll`"" -Wait -PassThru
 		if ($p.ExitCode) { throw "Unregistering failed with code $($p.ExitCode). Devices are restored; run this again." }
-		Remove-Item $files -Recurse -Force
+		if (-not $shipped) { Remove-Item "$files\monoeq-engine.dll" -Force }
 	}
 	Remove-Item $app -Recurse -Force
 }
@@ -112,29 +126,37 @@ if ($Restore) {
 	return
 }
 
-if (Test-Path $app) { throw 'monoeq is already installed. Run with -Restore first.' }
-$dll = "$PSScriptRoot\build\monoeq-engine.dll"
-if (-not (Test-Path $dll)) { throw 'Build the engine first with build.ps1.' }
+if (-not ($Headset -or $Mic)) { throw 'Name a headset or a microphone.' }
+$dll = if ($shipped) { "$files\monoeq-engine.dll" } else { "$PSScriptRoot\build\monoeq-engine.dll" }
+if (-not (Test-Path $dll)) { throw 'The audio engine file is missing.' }
 
-# Combined Bluetooth devices ignore the endpoint slot (7), so they get the mode slot (6).
-$combined = (Get-Item "HKLM:\$devices\Render\$Headset\Properties").GetValue('{b3f8fa53-0004-438e-9003-51a46e139bfc},41')
-$headsetSlot = if ($null -ne $combined) { 6 } else { 7 }
-$targets = @(
-	@{ Device = "Render\$Headset"; Slot = $headsetSlot; Class = $postMix }
-	@{ Device = "Capture\$Mic"; Slot = $MicSlot; Class = $preMix }
-)
-
-# shortcut: a device with an effect of its own, or without FxProperties, is refused. Extend when a real device needs it.
-foreach ($t in $targets) {
-	if (-not (Test-Path "HKLM:\$devices\$($t.Device)\FxProperties")) {
-		throw "$($t.Device) does not exist or has no FxProperties."
-	}
-	foreach ($n in 1, 2, 5, 6, 7, 13, 14, 15) {
-		if (@(Get-Value $t.Device "$fx,$n") -match '[1-9a-fA-F]') {
-			throw "$($t.Device) already has an effect in slot $n. Nothing was changed."
-		}
-	}
+$candidates = @()
+if ($Headset) {
+	# Combined Bluetooth devices ignore the endpoint slot (7), so they get the mode slot (6).
+	$properties = Get-Item "HKLM:\$devices\Render\$Headset\Properties" -ErrorAction SilentlyContinue
+	$combined = if ($properties) { $properties.GetValue('{b3f8fa53-0004-438e-9003-51a46e139bfc},41') }
+	$headsetSlot = if ($null -ne $combined) { 6 } else { 7 }
+	$candidates += @{ Name = 'headset'; Device = "Render\$Headset"; Slot = $headsetSlot; Class = $postMix }
 }
+if ($Mic) { $candidates += @{ Name = 'microphone'; Device = "Capture\$Mic"; Slot = $MicSlot; Class = $preMix } }
+
+# shortcut: a device with an effect of its own, or without FxProperties, is left out. Extend when a real device needs it.
+$targets = @(foreach ($t in $candidates) {
+	if (-not (Test-Path "HKLM:\$devices\$($t.Device)\FxProperties")) {
+		Write-Message "This $($t.Name) cannot be used, because Windows has no effect settings for it."
+		continue
+	}
+	$foreign = foreach ($n in 1, 2, 5, 6, 7, 13, 14, 15) {
+		@(Get-Value $t.Device "$fx,$n") | Where-Object { $_ -match '[1-9a-fA-F]' -and $_ -notin $preMix, $postMix }
+	}
+	if ($foreign) {
+		Write-Message "This $($t.Name) cannot be used, because another program or its driver already has an effect on it."
+		continue
+	}
+	$t
+})
+if (-not $targets) { throw 'Nothing was changed.' }
+if (Test-Path $app) { Restore-All }
 
 [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($appKey).Close()
 try {
@@ -145,7 +167,9 @@ try {
 
 	# Program Files, because any user able to replace the DLL could run code in the audio engine.
 	New-Item $files, $config -ItemType Directory -Force | Out-Null
-	Copy-Item $dll, "$PSScriptRoot\License.txt" $files -Force
+	if (-not $shipped) { Copy-Item $dll $files -Force }
+	# Any user can create this folder. As a link it would open some other folder to everyone.
+	if ((Get-Item $config -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$config is a link. Remove it first." }
 	icacls $config /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 	if ($LASTEXITCODE) { throw 'Could not make the config folder writable.' }
 	$p = Start-Process regsvr32 "/s `"$files\monoeq-engine.dll`"" -Wait -PassThru
@@ -161,7 +185,8 @@ try {
 			foreach ($value in $touched) {
 				$part, $name = $value -split '\\', 2
 				$key = Open-Part $t.Device $part
-				if ($key.GetValueNames() -contains $name) {
+				# Our own effect is no original, even if an earlier backup was lost.
+				if ($key.GetValueNames() -contains $name -and "$($key.GetValue($name))" -notin $preMix, $postMix) {
 					$backup.SetValue("old $value", $key.GetValue($name), $key.GetValueKind($name))
 				}
 				$key.Close()
@@ -180,7 +205,7 @@ try {
 	Start-Audio
 } catch {
 	$failure = $_
-	Write-Warning "Install failed, restoring: $failure"
+	Write-Warning "Install failed, restoring."
 	Restore-All
 	throw $failure
 }

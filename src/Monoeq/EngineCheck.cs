@@ -30,7 +30,7 @@ public static class EngineCheck
     {
         string engine = kind == Kind.Mic ? PreMix : PostMix;
         if (read($@"SOFTWARE\Classes\CLSID\{engine}\InprocServer32", "") is not string) return "The audio engine is not installed.";
-        if (read(Audio, "DisableProtectedAudioDG") is not 1) return "Windows blocks the audio engine. Reinstall monoeq.";
+        if (read(Audio, "DisableProtectedAudioDG") is not 1) return "Windows blocks the audio engine.";
         if (!Attached(kind, id, read)) return "The audio engine is not active on this device.";
         if (read(Key(kind, id) + @"\FxProperties", EnhancementsOff) is int and not 0)
             return "Audio enhancements are turned off for this device in Windows Settings.";
