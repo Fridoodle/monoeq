@@ -81,6 +81,13 @@ Measured offline 2026-12-31 with the tests of `engine/dsp` and `Benchmark`, on g
 - RNNoise is built without AVX2, because a CPU without it would crash the audio engine.
 - DeepFilterNet3 only loads in a release build: a debug check in `tract` rejects the model.
 
+**Live, 2026-12-31**, mic at 44.1 kHz and headset at 48 kHz on one USB device, recorded while the popup switched profiles:
+- **Echo:** with an earcup on the mic, noise bursts at -58.6 dBFS fell to -75.9, about 19 dB less after subtracting the room noise. One gap in a 29 s recording, cause unknown.
+- **Noise:** room at -69 dBFS; light -105, full -75 to -102. The room was not controlled, so these are rough.
+- **CPU of `audiodg.exe`,** share of one core: nothing 7%, light 12%, full 22 to 45%, all three 46%. Memory 27 MB before, about 56 MB after loading the full model.
+- **Late blocks unknown:** the engine logs its count only when Windows closes the instance, and it kept one instance open throughout.
+- **Voice:** the user called it good.
+
 ## Known limits
 - Echo cancelling reduces acoustic or electrical bleed into the mic. It does not fix wrong routing, such as Stereo Mix or a virtual mixer sending desktop audio to the mic.
 - Turn off noise suppression, echo cancelling and gain control in Discord to avoid processing twice.

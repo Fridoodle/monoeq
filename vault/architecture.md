@@ -36,7 +36,7 @@ Built in `engine/dsp` (Rust) and called by `FilterEngine`. Chosen during milesto
 
 ## Install and coexistence
 Proven on real devices with `engine/install.ps1` (2026-12-31); restore left no difference in the values it covers. Port this logic to `monoeq.exe --install` and `--uninstall`.
-- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5); `install.ps1` now uses the mode slot (6) by default, which is untested.
+- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5); `install.ps1` now uses the mode slot (6) by default, which works on one USB mic.
 - **Mic effect pack:** Windows 11 can put its own effect pack, such as Voice Clarity, on a microphone. The engine is then never loaded, without any error. The installer therefore also selects "Device Default Effects", stored in the device's `Properties` key, and restores the old choice. Turning enhancements on is not enough.
 - **User can undo it:** choosing another entry under "Audio enhancements" in Windows Settings switches the mic engine off, so the engine check in the popup looks for this.
 - **Not handled yet:** devices that already have a driver effect, and devices without `FxProperties`. Both are refused.
@@ -61,8 +61,8 @@ Built in `src/Monoeq` (`Eq.cs` parses and calculates, `Store.cs` handles files),
 The canceller must know what the headset plays. The engine runs on both devices, so the headset instance can pass its final output to the mic instance through memory in the DLL.
 - **Shared process: proven** (2026-12-31). Both instances ran in one `audiodg.exe`, and a test build passed the headset signal to the mic instance through a static ring buffer for 18 s without gaps.
 - **Delay and clock:** headset at 48 kHz and mic at 44.1 kHz on one USB device. After resampling the echo sat at a constant 7.8 ms over 12 s, with no measurable drift. That includes a 40 ms read-ahead in the test, so it is not the real path delay. Separate devices are untested.
-- **Reduction not measured:** the echo was about 70 dB below the headset signal, at the noise floor of the mic, even with an earcup held to it. A simple linear filter removed at most 2 dB. Repeat with AEC3 and louder playback or a mic that audibly picks up the headset.
-- **One mic instance per app:** each recording stream gets its own engine instance in the stream slot. Two recording apps would run DeepFilterNet3 twice. Try the mode slot (6) for the mic before milestone 6. Windows also creates short-lived probe instances that never process audio, so do not load models or claim the reference in the constructor.
+- **Reduction:** measured in milestone 6, see [[mic-dsp]]. The first try could not: the echo was about 70 dB below the headset signal, at the noise floor of the mic, even with an earcup held to it. A simple linear filter removed at most 2 dB. Repeat with AEC3 and louder playback or a mic that audibly picks up the headset.
+- **One mic instance per app:** each recording stream gets its own engine instance in the stream slot. Two recording apps would run DeepFilterNet3 twice. In the mode slot (6) a second recording added no CPU use, so the apps share one instance (2026-12-31). Windows also creates short-lived probe instances that never process audio, so do not load models or claim the reference in the constructor.
 - Fallback, not needed so far: a worker thread opens a WASAPI loopback stream on the headset. Windows 11 also offers a reference stream to echo cancelling APOs (`IApoAcousticEchoCancellation2`).
 - Headset and mic can have different clocks and block sizes. Use a ring buffer and let AEC3 estimate the delay.
 - When nothing plays or no reference arrives, the stage must pass audio through.
