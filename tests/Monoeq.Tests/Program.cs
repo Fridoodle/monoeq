@@ -209,7 +209,7 @@ Test("popup", () =>
             Find<ComboBox>("Remove noise").SelectedIndex = 2;
             Equal("Voice", store.Read()[1].Profile);
             Find<CheckBox>("Remove echo").Checked = true;
-            Find<CheckBox>("Keep my volume even").Checked = true;
+            Find<CheckBox>("Even volume").Checked = true;
             Find<ComboBox>("Remove noise").SelectedIndex = 1;
             Equal(new MicSettings(Noise.Light, true, true), store.Load(Kind.Mic, "Voice").Mic);
             Equal(1, store.Profiles(Kind.Mic).Count);

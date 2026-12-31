@@ -72,7 +72,7 @@ internal sealed class Popup : Form
         StyleCombo(profile); details.Add(new Card("Profile", profile, 230));
         nameCard = details.Add(new Card("Name", new Field(name), 230));
         StyleCombo(noise); noise.Items.AddRange(["Off", "Light", "Full"]);
-        micCards = [details.Add(new Card("Remove noise", noise, 200)), details.Add(new Card("Remove echo", echo)), details.Add(new Card("Keep my volume even", levelling))];
+        micCards = [details.Add(new Card("Remove noise", noise, 200)), details.Add(new Card("Remove echo", echo)), details.Add(new Card("Even volume", levelling))];
         details.Add(curve);
         curveNote.ForeColor = Look.Muted; details.Add(curveNote, 6);
         edit = details.Add(new ButtonRow(MakeButton("Rename", RenameProfile), MakeButton("Delete", DeleteProfile)));
