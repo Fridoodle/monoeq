@@ -1,0 +1,18 @@
+// Ported from MonoClip, UI/WheelToPage.cs (GPL-2.0-or-later).
+using System.Runtime.InteropServices;
+namespace Monoeq.UI;
+
+// Scrolling the settings page must not change a value the cursor happens to pass over.
+// The wheel is handed to the scrollable page instead; an open drop-down list still scrolls itself.
+static class WheelToPage
+{
+    internal const int WmMouseWheel = 0x020A;
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    internal static bool Forward(Control control, ref Message m)
+    {
+        if (m.Msg != WmMouseWheel) return false;
+        for (var parent = control.Parent; parent != null; parent = parent.Parent)
+            if (parent is ScrollableControl { AutoScroll: true } page && page.IsHandleCreated) { SendMessage(page.Handle, WmMouseWheel, m.WParam, m.LParam); break; }
+        m.Result = IntPtr.Zero; return true;
+    }
+}

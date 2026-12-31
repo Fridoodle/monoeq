@@ -114,6 +114,73 @@ Test("files of the user are left alone", () =>
     Equal(false, store.Profiles(Kind.Headset).Contains("junk"));
 });
 
+Test("rename", () =>
+{
+    var store = new Store(Path.Combine(root, "rename"));
+    string file = Path.Combine(samples, "autoeq.txt");
+    store.Import(Kind.Headset, file);
+    store.Import(Kind.Headset, file);
+    Equal("Music", store.Rename(Kind.Headset, "autoeq", " Music "));
+    Equal("music", store.Rename(Kind.Headset, "Music", "music"));
+    foreach (string bad in new[] { "", " ", @"..\x", "a:b", "a\nb", "AUTOEQ (2)" }) Throws<FormatException>(() => store.Rename(Kind.Headset, "music", bad));
+    Throws<FormatException>(() => store.Rename(Kind.Headset, @"..\config", "x"));
+    Equal("autoeq (2)|music", string.Join('|', store.Profiles(Kind.Headset)));
+});
+Test("engine check names the first obstacle", () =>
+{
+    const string pre = "{CF98FB58-6959-422A-91F6-4FD09ED29C65}", capture = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\" + mic;
+    var registry = new Dictionary<string, object>();
+    string Problem() => EngineCheck.Problem(Kind.Mic, mic, (key, value) => registry.GetValueOrDefault(key + "|" + value)) ?? "";
+    void Next(string problem, string value, object data) { if (!Problem().Contains(problem)) throw new Exception($"expected {problem}, got {Problem()}"); registry[value] = data; }
+    Next("not installed", $@"SOFTWARE\Classes\CLSID\{pre}\InprocServer32|", "engine.dll");
+    Next("blocks", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Audio|DisableProtectedAudioDG", 1);
+    Next("not active", capture + @"\FxProperties|{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5", pre.ToLowerInvariant());
+    Next("Device Default Effects", capture + @"\Properties|{c876062a-a276-4ed6-b15b-3962e69007f8},2", "{00D5B26C-4D0F-4A83-BB69-C2F12DC5FB10}");
+    Equal("", Problem());
+    registry[capture + @"\FxProperties|{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5"] = 1;
+    Next("turned off", "", 0);
+});
+// Never shown, so it does not open a microphone. The devices are made up and count as not connected.
+Test("popup", () =>
+{
+    Exception? error = null;
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            string folder = Path.Combine(root, "popup");
+            var store = new Store(folder);
+            store.Import(Kind.Headset, Path.Combine(samples, "autoeq.txt"));
+            store.Import(Kind.Headset, Path.Combine(samples, "rew.txt"));
+            Device[] devices = [new(headset, Kind.Headset, "autoeq"), new(mic, Kind.Mic, "gone")];
+            store.Write(devices);
+            using var popup = new Monoeq.UI.Popup(store);
+            T Find<T>(string name) where T : Control => All(popup).OfType<T>().Single(c => c.AccessibleName == name);
+            IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => All(x).Prepend(x));
+            var choice = Find<ComboBox>("Headset profile");
+            Equal("autoeq", (string)choice.SelectedItem!);
+            Equal("gone", (string)Find<ComboBox>("Microphone profile").SelectedItem!);
+            Equal(true, store.Read().SequenceEqual(devices));
+            choice.SelectedItem = "rew";
+            Find<CheckBox>("Microphone bypass").Checked = true;
+            devices = [devices[0] with { Profile = "rew" }, devices[1] with { Bypass = true }];
+            Equal(true, store.Read().SequenceEqual(devices));
+            choice.SelectedIndex = 0;
+            Equal(null, store.Read()[0].Profile);
+            // A change that cannot be written must not look as if it was.
+            File.WriteAllText(Path.Combine(folder, "config.txt"), "Preamp: -3 dB");
+            choice.SelectedItem = "rew";
+            Equal(0, choice.SelectedIndex);
+            Equal(true, All(popup).Any(c => c.Text.Contains("was not written by monoeq")));
+        }
+        catch (Exception e) { error = e; }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    thread.Join();
+    if (error != null) throw error;
+});
+
 // The real engine must play what this code calculates. Needs engine\build.ps1 to have run.
 string? repo = AppContext.BaseDirectory;
 while (repo != null && !Directory.Exists(Path.Combine(repo, "engine"))) repo = Path.GetDirectoryName(repo);

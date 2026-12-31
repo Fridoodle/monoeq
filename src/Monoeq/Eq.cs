@@ -206,22 +206,29 @@ public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<strin
         foreach (double rate in new[] { 44100.0, 48000.0, 96000.0 })
         foreach (string channel in channels)
         {
-            var active = new List<Func<double, double>>();
-            bool selected = true;
-            foreach (var line in Lines)
-            {
-                if (line is Channels c) selected = c.Names.Any(n => n == "ALL" || Speaker(n) == channel);
-                else if (selected) active.Add(line switch
-                {
-                    Band b => b.Response(rate),
-                    GraphicEq g => g.GainAt,
-                    _ => _ => ((Preamp)line).Gain,
-                });
-            }
+            var gain = Response(rate, channel);
             foreach (double freq in freqs)
-                if (freq < rate / 2) peak = Math.Max(peak, active.Sum(gain => gain(freq)));
+                if (freq < rate / 2) peak = Math.Max(peak, gain(freq));
         }
         return peak;
+    }
+
+    /// <summary>The gain in dB at a frequency for one channel, such as "L".</summary>
+    public Func<double, double> Response(double rate, string channel)
+    {
+        var active = new List<Func<double, double>>();
+        bool selected = true;
+        foreach (var line in Lines)
+        {
+            if (line is Channels c) selected = c.Names.Any(n => n == "ALL" || Speaker(n) == channel);
+            else if (selected) active.Add(line switch
+            {
+                Band b => b.Response(rate),
+                GraphicEq g => g.GainAt,
+                _ => _ => ((Preamp)line).Gain,
+            });
+        }
+        return freq => active.Sum(gain => gain(freq));
     }
 
     // shortcut: numbers are mapped as on 7.1 devices. Pass in the real layout if a surround device needs an exact preamp.

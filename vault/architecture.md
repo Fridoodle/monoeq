@@ -27,7 +27,7 @@ Built in `engine/`, output `monoeq-engine.dll`. The name `monoeq.dll` stays free
 Proven on real devices with `engine/install.ps1` (2026-12-31); restore left no difference in the values it covers. Port this logic to `monoeq.exe --install` and `--uninstall`.
 - **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5).
 - **Mic effect pack:** Windows 11 can put its own effect pack, such as Voice Clarity, on a microphone. The engine is then never loaded, without any error. The installer therefore also selects "Device Default Effects", stored in the device's `Properties` key, and restores the old choice. Turning enhancements on is not enough.
-- **User can undo it:** choosing another entry under "Audio enhancements" in Windows Settings switches the mic engine off, so the engine check in the popup must look for this.
+- **User can undo it:** choosing another entry under "Audio enhancements" in Windows Settings switches the mic engine off, so the engine check in the popup looks for this.
 - **Not handled yet:** devices that already have a driver effect, and devices without `FxProperties`. Both are refused.
 - **Start it outside packaged apps:** the elevated script got "access denied" on `HKLM\SOFTWARE` when started from the Claude app's own shell, and worked from a normal terminal. Cause not confirmed.
 - **Coexistence:** a device holds only one such APO per slot. If official Equalizer APO is on a device, say so and ask before replacing it. Both products need `DisableProtectedAudioDG=1`, so uninstall must not remove it while the other is installed.
@@ -42,8 +42,8 @@ Built in `src/Monoeq` (`Eq.cs` parses and calculates, `Store.cs` handles files),
 - **Safe preamp:** the headset block starts with a cut that keeps the loudest point of the curve at 0 dB or below, on top of the preamp in the profile. The mic gets none, because it will have a limiter and may need gain.
 - **Temporary file:** it must be in the watched folder. A file moved in from the user's Temp folder keeps its access rights, and the engine, running as LOCAL SERVICE, may not be able to read it. This was not tried. The cost is at most one extra reload.
 - A `config.txt` without the header line of monoeq is never replaced.
-- A missing or unusable profile passes sound through unchanged; `Store.Write` returns the reason, and the popup must show it.
-- **Import refuses** files with conditions or several `Device:` or `Stage:` lines, because dropping those would change the sound. It lists every other unsupported line, including `Include:`; the popup must show that list.
+- A missing or unusable profile passes sound through unchanged; `Store.Write` returns the reason, and the popup shows it.
+- **Import refuses** files with conditions or several `Device:` or `Stage:` lines, because dropping those would change the sound. It lists every other unsupported line, including `Include:`; the popup shows that list.
 - The mic chain gets its own config command for the DSP settings (milestone 6).
 
 ## Echo cancelling

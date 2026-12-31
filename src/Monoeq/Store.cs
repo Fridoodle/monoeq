@@ -23,11 +23,13 @@ public sealed partial class Store(string folder)
     public IReadOnlyList<string> Profiles(Kind kind) => !Directory.Exists(ProfileFolder(kind)) ? [] :
         [.. Directory.GetFiles(ProfileFolder(kind), "*.txt").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.CurrentCultureIgnoreCase)];
 
-    public Eq Load(Kind kind, string profile)
+    public Eq Load(Kind kind, string profile) => Eq.Parse(ReadText(ProfilePath(kind, profile)));
+
+    string ProfilePath(Kind kind, string profile)
     {
-        // The name comes from config.txt, which any user can edit.
+        // The name can come from config.txt, which any user can edit.
         if (Path.GetFileName(profile) != profile) throw new FormatException("Invalid profile name.");
-        return Eq.Parse(ReadText(Path.Combine(ProfileFolder(kind), profile + ".txt")));
+        return Path.Combine(ProfileFolder(kind), profile + ".txt");
     }
 
     /// <summary>Copies the understood lines of an EQ file into a new profile. An existing profile is never replaced.</summary>
@@ -53,6 +55,26 @@ public sealed partial class Store(string folder)
             return (profile, eq.Skipped);
         }
     }
+
+    /// <summary>Renames a profile. The caller then writes the devices that use it.</summary>
+    /// <returns>The new name as stored.</returns>
+    /// <exception cref="FormatException">The name cannot be used. The message is meant for the user.</exception>
+    public string Rename(Kind kind, string profile, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new FormatException("This name cannot be used.");
+        string from = ProfilePath(kind, profile), to = ProfilePath(kind, name);
+        // Changing only upper and lower case finds the profile itself.
+        if (File.Exists(to) && !name.Equals(profile, StringComparison.OrdinalIgnoreCase))
+            throw new FormatException("There is already a profile with this name.");
+        File.Move(from, to);
+        return name;
+    }
+
+    /// <summary>Moves a profile to the recycle bin.</summary>
+    public void Delete(Kind kind, string profile) => Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(ProfilePath(kind, profile),
+        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
 
     public IReadOnlyList<Device> Read()
     {
