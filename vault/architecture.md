@@ -36,7 +36,7 @@ Built in `engine/dsp` (Rust) and called by `FilterEngine`. Chosen during milesto
 
 ## Install and coexistence
 Proven on real devices with `engine/install.ps1` (2026-12-31); restore left no difference in the values it covers. Port this logic to `monoeq.exe --install` and `--uninstall`.
-- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5); `install.ps1` now uses the mode slot (6) by default, which works on one USB mic.
+- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5); `install.ps1` now uses the mode slot (6) by default, which works on one USB mic. Restoring from it was exact too: only two time values that Windows updates itself differed (2027-01-01).
 - **Mic effect pack:** Windows 11 can put its own effect pack, such as Voice Clarity, on a microphone. The engine is then never loaded, without any error. The installer therefore also selects "Device Default Effects", stored in the device's `Properties` key, and restores the old choice. Turning enhancements on is not enough.
 - **User can undo it:** choosing another entry under "Audio enhancements" in Windows Settings switches the mic engine off, so the engine check in the popup looks for this.
 - **Not handled yet:** devices that already have a driver effect, and devices without `FxProperties`. Both are refused.
