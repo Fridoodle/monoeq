@@ -1,6 +1,6 @@
 //! The microphone chain of monoeq. `front` runs before the profile's EQ: high-pass, echo cancelling, noise reduction.
 //! `back` runs after it: levelling, limiter. Both are called by the audio engine on its real-time thread, so they never
-//! allocate, lock or wait. The heavy part of `front` runs on a worker thread that has 10 ms per block. When a block is
+//! allocate, lock or wait. The heavy part of `front` runs on a worker thread that has 10 or 20 ms per block. When a block is
 //! late, or while a noise model is still loading, the callback plays the unprocessed sound with the same delay instead.
 
 mod back;
@@ -97,6 +97,8 @@ struct Callback {
     worker: std::thread::Thread,
     inputs: usize,
     outputs: usize,
+    /// What the block size needs, without the extra time for the full model.
+    least: u64,
     lag: u64,
     front: Declick,
     back: Declick,
@@ -121,15 +123,18 @@ impl Callback {
             set(&s.input, pos + i as u64, frame.iter().sum::<f32>() / channels as f32);
         }
         s.pushed.store(pos + n, Release);
-        if s.settings.load(Relaxed) & FRONT == 0 {
+        let settings = s.settings.load(Relaxed);
+        if settings & FRONT == 0 {
             self.started = false;
             return self.front.run(0, sound, channels);
         }
         self.worker.unpark();
 
-        // Enough that the worker always has 10 ms, whatever the block size.
+        // Enough that the worker always has 10 ms, whatever the block size. The full model gets 20 ms, because on a busy PC
+        // it takes up to 7 ms on average and single blocks take longer.
         let frame = (s.rate / 100) as u64;
-        self.lag = self.lag.max(2 * frame + n - 2 * gcd(n, frame));
+        self.least = self.least.max(2 * frame + n - 2 * gcd(n, frame));
+        self.lag = self.least + if settings & NOISE_FULL != 0 { frame } else { 0 };
         // `done` first: whatever belongs to it was stored before it.
         let done = s.done.load(Acquire);
         let (from, delay) = (s.from.load(Acquire), s.delay.load(Acquire));
@@ -189,6 +194,7 @@ impl Mic {
             worker: worker.thread(),
             inputs,
             outputs,
+            least: 0,
             lag: 0,
             front: Declick::new(rate),
             back: Declick::new(rate),

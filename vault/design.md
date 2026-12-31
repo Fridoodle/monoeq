@@ -16,6 +16,7 @@ Built in milestone 5 in `src/Monoeq/UI`, with controls ported from MonoClip. The
 - **Home:** for headset and microphone each a profile, an On switch, Details and Import; the microphone also has a level bar. A line below says why the engine is not active or the profile not usable.
 - **Details:** device, profile, name with Rename and Delete, the EQ curve as heard, the preamp and the automatic cut. Delete uses the recycle bin.
 - **On, not Bypass:** in the live test the user had switched Bypass on and heard no effect. The switch is now positive and a line says when a side is off. The code and `config.txt` still say bypass.
+- **Listen** on the home page plays the microphone on the headset, as apps hear it, until it is switched off or the popup closes. With Remove echo on, the voice sounds a little weaker there than for others (2 dB in a test), because its own playback counts as echo.
 - **Remove noise, Remove echo, Even volume** (in the config: Noise, Echo, Level) are on the microphone's details page and stored in its profile. Without a profile, the first change creates one named "Voice".
 - **No delay:** changes are written at once, not after 500 ms as in MonoClip, because the engine reloads within 10 ms.
 - **One headset and one mic.** Choosing another device moves the profile to it.

@@ -69,15 +69,17 @@ Measured offline 2026-12-31 with the tests of `engine/dsp` and `Benchmark`, on g
 
 | What | Result |
 |---|---|
-| Delay at 48 kHz | noise light 30 ms, full 40 ms, echo adds 9 ms; echo alone 19 ms |
+| Delay at 48 kHz | noise light 30 ms, full 50 ms, echo adds 9 ms; echo alone 19 ms |
 | White noise in pauses, -41 dBFS in | light -77, full -120 dBFS |
 | Voice accuracy in that noise, 15 dB in | light 17, full 19 dB |
 | Echo at 60 ms, clocks 100 ppm apart | 38 dB lower; 58 dB through two engine instances on one clock |
 | Voice during echo | accuracy falls from 10 to 6 dB, so the voice changes while the headset plays loudly |
 | Levelling | voices at -46, -26 and -12 dBFS end at -18.5, -17.4 and -16.5 LUFS |
-| Full chain at mic pace, normal priority, two runs on a busy PC | 18 and 52% of one core, 5 and 46 of 1500 blocks late |
+| Full chain at mic pace, busy PC, 10 ms per block | 50 to 73% of one core, 59 to 230 of 1500 blocks late in five runs |
+| Same with 20 ms per block (built) | 64 to 72% of one core, 6 or 7 of 1500 blocks late in three runs |
 
 - Levelling aims at the usual loudness of a recorded voice, -16 to -19 LUFS. AGC2 alone ended near -25, which the user found very quiet in the live test. AGC2 can only raise, so the sound is first turned down by 14 dB and at the end raised by 8 dB; loud voices then get quieter too. Each recording starts at its own loudness and moves by at most 6 dB per second.
+- `Benchmark` switches off Windows' power throttling for itself. Otherwise Windows 11 can give it a 15.6 ms timer, sound arrives in bursts, and a third of the blocks count as late.
 - RNNoise is built without AVX2, because a CPU without it would crash the audio engine.
 - DeepFilterNet3 only loads in a release build: a debug check in `tract` rejects the model.
 

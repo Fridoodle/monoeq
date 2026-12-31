@@ -22,7 +22,7 @@ internal sealed class Popup : Form
     readonly Page home = new(), details = new();
     readonly Label homeFeedback = new(), detailsFeedback = new(), title, detailsWarning = new(), curveNote = new();
     readonly MonoComboBox device = new(), profile = new(), noise = new();
-    readonly MonoToggle echo = new(), levelling = new();
+    readonly MonoToggle echo = new(), levelling = new(), listen = new() { AccessibleName = "Listen to the microphone" };
     readonly TextBox name = new() { AccessibleName = "Profile name" };
     readonly CurveView curve = new() { AccessibleName = "Equalizer curve" };
     readonly LevelBar level = new() { AccessibleName = "Microphone level" };
@@ -33,6 +33,8 @@ internal sealed class Popup : Form
     Side open;
     AudioDevices.Meter? meter;
     string? meterFor;
+    AudioDevices.Listener? listener;
+    (string Mic, string Headset)? listeningTo;
     bool filling, dialog;
 
     public Popup(Store store)
@@ -53,12 +55,13 @@ internal sealed class Popup : Form
             home.Add(new Card("Profile", side.Profile, 200));
             side.Active.AccessibleName = side.Title + " on";
             home.Add(new Card("On", side.Active));
-            if (side == mic) home.Add(new Card("Level", level, 200));
+            if (side == mic) { home.Add(new Card("Level", level, 200)); home.Add(new Card("Listen", listen)); }
             home.Add(new ButtonRow(MakeButton("Details", () => ShowDetails(side)), MakeButton("Import…", () => PickFile(side))));
             home.Add(side.Warning, 6);
             side.Profile.SelectedIndexChanged += (_, _) => Choose(side, side.Profile);
             side.Active.CheckedChanged += (_, _) => { if (!filling && side.Device is { } d) Apply(side, d with { Bypass = !side.Active.Checked }); };
         }
+        listen.CheckedChanged += (_, _) => UpdateListener();
         homeFeedback.ForeColor = Look.Muted; home.Add(homeFeedback, 10);
 
         var back = MakeButton("\uE72B", ShowHome);
@@ -93,7 +96,7 @@ internal sealed class Popup : Form
         foreach (var label in Labels()) label.UseMnemonic = false;
         home.HandleCreated += (_, _) => WindowChrome.DarkScrollbars(home.Handle);
         details.HandleCreated += (_, _) => WindowChrome.DarkScrollbars(details.Handle);
-        ticker.Tick += (_, _) => level.Show(meter?.Peak ?? 0);
+        ticker.Tick += (_, _) => { level.Show(meter?.Peak ?? 0); if (listener is { Playing: false }) listen.Checked = false; };
         DpiChanged += (_, _) => BeginInvoke(Place);
         LoadDevices();
         Fill();
@@ -213,6 +216,8 @@ internal sealed class Popup : Form
             foreach (var part in new Control[] { nameCard, curve, edit }) details.SetShown(part, open.Device?.Profile != null);
         }
         finally { filling = false; }
+        listen.Enabled = mic.Device != null && headset.Device != null;
+        UpdateListener();
         UpdateMeter();
         if (Visible) Place();
     }
@@ -323,7 +328,23 @@ internal sealed class Popup : Form
         meter?.Dispose();
         meter = wanted == null ? null : new AudioDevices.Meter(wanted, record: !EngineCheck.IsBluetooth(Kind.Mic, wanted, EngineCheck.Read));
         meterFor = wanted;
-        ticker.Enabled = meter != null;
+        ticker.Enabled = meter != null || listener != null;
+    }
+
+    // Plays the microphone on the headset until it is switched off or the popup closes.
+    void UpdateListener()
+    {
+        (string, string)? wanted = listen.Checked && mic.Device is { } m && headset.Device is { } h ? (m.Id, h.Id) : null;
+        if (wanted == listeningTo) return;
+        listener?.Dispose();
+        listener = null;
+        listeningTo = wanted;
+        if (wanted is not var (from, to)) return;
+        listener = new AudioDevices.Listener(from, to);
+        if (listener.Playing) { ticker.Enabled = true; return; }
+        listen.Checked = false;
+        Feedback("The microphone cannot be played on the headset.");
+        Place();
     }
 
     // Above the taskbar at the right, as tall as the open page.
@@ -358,7 +379,7 @@ internal sealed class Popup : Form
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); WindowChrome.RoundedFrame(Handle); }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { ticker.Dispose(); meter?.Dispose(); meter = null; }
+        if (disposing) { ticker.Dispose(); meter?.Dispose(); meter = null; listener?.Dispose(); listener = null; }
         base.Dispose(disposing);
     }
 }

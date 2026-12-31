@@ -26,7 +26,7 @@ Built in `engine/`, output `monoeq-engine.dll`. The name `monoeq.dll` stays free
 ## Mic chain in the engine
 Built in `engine/dsp` (Rust) and called by `FilterEngine`. Chosen during milestone 6, not user decisions.
 - **Two halves:** `front` (high-pass, echo, noise) and `back` (level, limiter) run around the profile's EQ. They belong to the engine instance, not to one loaded configuration, so a profile switch keeps the loaded model and the learned level.
-- **Worker thread:** `front` runs on its own thread at high priority; the callback only copies samples. It has 10 ms per block, which adds 10 ms of delay.
+- **Worker thread:** `front` runs on its own thread at high priority; the callback only copies samples. It has 10 ms per block, or 20 ms with the full noise model, which adds as much delay.
 - **Late blocks:** the callback plays the unprocessed sound with the same delay instead, and hides the jump. The same happens while a model loads and after a panic. Noise is then heard, but the voice never stops.
 - **Loading:** starts with the first sound, on another thread. One loaded DeepFilterNet3 stays in memory for the next recording, until Windows ends `audiodg.exe`. The DLL then stays loaded too.
 - **Rates:** everything from 8 to 384 kHz with whole 10 ms frames is converted to 48 kHz and back. Others, such as 22.05 kHz, pass through; only the engine log says so.

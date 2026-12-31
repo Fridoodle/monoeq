@@ -204,6 +204,10 @@ Test("popup", () =>
             Equal(true, store.Read().SequenceEqual(devices));
             choice.SelectedIndex = 0;
             Equal(null, store.Read()[0].Profile);
+            // Made-up devices cannot be opened.
+            Find<CheckBox>("Listen to the microphone").Checked = true;
+            Equal(false, Find<CheckBox>("Listen to the microphone").Checked);
+            Equal(true, All(popup).Any(c => c.Text.Contains("cannot be played")));
             // The microphone settings work without a profile and create one. The headset page does not have them.
             Find<ComboBox>("Microphone profile").SelectedIndex = 0;
             Click(b => b.Text == "Details");

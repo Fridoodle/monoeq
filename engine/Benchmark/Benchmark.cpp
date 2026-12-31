@@ -273,7 +273,8 @@ static void measureMic()
 	MonoeqMic* chain = monoeq_mic_new(RATE, 2, 2);
 	monoeq_mic_configure(chain, MONOEQ_NOISE_FULL | MONOEQ_ECHO | MONOEQ_LEVEL | MONOEQ_LIMIT);
 	vector<float> block(2 * BLOCK);
-	double worst = 0, total = 0;
+	double worst = 0, total = 0, lastBlock = -1;
+	unsigned bursts = 0;
 	const unsigned blocks = 1500;
 	timeBeginPeriod(1);
 	FILETIME ignored, kernel, user, kernel2, user2;
@@ -285,6 +286,8 @@ static void measureMic()
 			GetProcessTimes(GetCurrentProcess(), &ignored, &ignored, &kernel, &user);
 		for (float& f : block)
 			f = (rand() / (float) RAND_MAX - 0.5f) * 0.1f;
+		bursts += pace.stop() - lastBlock < 0.002;
+		lastBlock = pace.stop();
 		PrecisionTimer timer;
 		timer.start();
 		monoeq_mic_front(chain, block.data(), BLOCK);
@@ -301,8 +304,8 @@ static void measureMic()
 	monoeq_mic_free(chain);
 	auto ticks = [](FILETIME t) { return ((uint64_t) t.dwHighDateTime << 32) + t.dwLowDateTime; };
 	double used = (ticks(kernel2) - ticks(kernel) + ticks(user2) - ticks(user)) / 1e7;
-	printf("      full microphone chain: %.1f %% of one core, callback %.3f ms, worst %.3f ms, %llu of %llu blocks late\n",
-		used / 10 * 100, total / blocks * 1000, worst * 1000, numbers[1], numbers[0]);
+	printf("      full microphone chain: %.1f %% of one core, callback %.3f ms, worst %.3f ms, %llu of %llu blocks late, %u sent in a burst\n",
+		used / 10 * 100, total / blocks * 1000, worst * 1000, numbers[1], numbers[0], bursts);
 }
 
 static void checkDll()
@@ -369,6 +372,11 @@ static void measure(const char* name, const string& config)
 int wmain(int argc, wchar_t** argv)
 {
 	LogHelper::set(stderr, false, true, false);
+	// Windows 11 gives programs without a visible window a coarse timer. Sound would then arrive in bursts of two blocks,
+	// which no audio device does, and the second one would always count as late.
+	PROCESS_POWER_THROTTLING_STATE exact = {PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+		PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0};
+	SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &exact, sizeof(exact));
 
 	// Prints "frequency left right" in dB for a config file. tests/Monoeq.Tests compares its own curve with this.
 	if (argc == 3 && wcscmp(argv[1], L"--response") == 0)

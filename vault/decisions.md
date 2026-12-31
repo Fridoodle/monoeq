@@ -22,3 +22,4 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2026-12-31: Final noise reduction choice: DeepFilterNet3 as the main model and RNNoise 0.2 "little" as the light version, both in the program. Replaces FastEnhancer Small from the same day. Why: user's choice after seeing the CPU figures.
 - 2026-12-31: The fork passes its condition: Spotify plays with the engine attached. Why: tested by the user on their PC.
 - 2026-12-31: Controls in the popup have plain names that say what they do, not technical ones. Why: user's request.
+- 2027-01-01: The popup can play the microphone on the headset. Why: user's request.
