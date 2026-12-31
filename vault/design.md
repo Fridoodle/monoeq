@@ -20,6 +20,7 @@ Built in milestone 5 in `src/Monoeq/UI`, with controls ported from MonoClip. The
 - **One headset and one mic.** Choosing another device moves the profile to it.
 - **Engine check:** it reads the registry only (`EngineCheck.cs`). It cannot see whether `audiodg.exe` really loaded the engine.
 - **Level bar:** a microphone only reports a level while something records it, so the popup records while its home page is open. Not on Bluetooth, where that would switch the headset to call quality.
+- **Drop-down lists** are menus drawn by `MonoComboBox`, because Windows' own list cannot be rounded and ran out of the popup.
 - **Trap:** setting `ItemHeight` on a combo box before it has a window makes WinForms create that window early. That cost 0.7 s at start.
 
 [monoshare](https://github.com/Fridoodle/monoshare) is the model for an app without a window or tray icon. Its `Notification.cs` shows Windows notifications.

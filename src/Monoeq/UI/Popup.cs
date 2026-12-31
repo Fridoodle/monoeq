@@ -106,9 +106,6 @@ internal sealed class Popup : Form
     {
         c.DropDownStyle = ComboBoxStyle.DropDownList; c.BackColor = Look.Field; c.ForeColor = Look.Text; c.FlatStyle = FlatStyle.Flat;
         c.DrawMode = DrawMode.OwnerDrawFixed;
-        // Device names are long: the open list is as wide as the longest one needs, the closed box shortens it.
-        c.DropDown += (_, _) => c.DropDownWidth = Math.Clamp(c.Items.Cast<object>().Select(i => TextRenderer.MeasureText(i.ToString(), c.Font).Width).DefaultIfEmpty(0).Max()
-            + c.LogicalToDeviceUnits(24), c.Width, Math.Max(c.Width, Screen.FromControl(c).WorkingArea.Width / 2));
         c.DrawItem += (_, e) =>
         {
             if (e.Index < 0) return;
