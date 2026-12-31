@@ -1,7 +1,7 @@
 ---
-description: Facts about Equalizer APO, the planned engine, checked against its source (commit bbfcc3e) and wiki, with traps.
+description: Facts about Equalizer APO, the upstream that monoeq forks, checked against its source (commit bbfcc3e) and wiki, with traps.
 ---
-# Equalizer APO
+# Equalizer APO (fork base)
 
 Source: `https://git.code.sf.net/p/equalizerapo/code` (branch `main`). Source headers say GPL-2.0-or-later. Current release: 1.4.2.
 

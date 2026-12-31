@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 ## Project
-monoeq is an invisible Windows 11 audio enhancer: noise reduction, echo cancelling and automatic levelling for the microphone, EQ for the headset, with switchable profiles for each. `monoeq.exe` only writes config, through a small black and white popup in the style of MonoClip. No main window, no tray icon, no idle process. The planned engine is unmodified Equalizer APO, kept out of the user's sight, but its DRM side effect is not acceptable and not solved: read `vault/open-questions.md` before any engine work. Spec: `vault/spec.md`. Status: `vault/status.md`.
+monoeq is an invisible Windows 11 audio enhancer: noise reduction, echo cancelling and automatic levelling for the microphone, EQ for the headset, with switchable profiles for each. A trimmed, unsigned fork of Equalizer APO does the processing inside the Windows audio engine. `monoeq.exe` only writes its config, through a small black and white popup in the style of MonoClip. No main window, no tray icon, no idle process. Spec: `vault/spec.md`. Status: `vault/status.md`.
 
 ## Working style
 - **Replies:** answer first, in short plain sentences or fragments, with no filler, recap or pleasantries, and keep every fact, number, warning and "not" exact. Code, commits and vault notes use normal prose.

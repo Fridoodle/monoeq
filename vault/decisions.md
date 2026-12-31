@@ -15,3 +15,4 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2026-12-31: The user of monoeq never sees Equalizer APO: no name, window or shortcut in the app. The GPL notice stays in the licence file. Why: user's request.
 - 2026-12-31: Breaking DRM playback is not an acceptable side effect. Why: user's requirement.
 - 2026-12-31: Ship only the parts that are needed, as light as possible. Why: user's request.
+- 2026-12-31: Final engine choice: an unsigned, trimmed fork of Equalizer APO. Replaces "no fork" and "breaking DRM playback is not acceptable" from the same day. Pass condition: Spotify still plays on the user's PC. Why: user accepts the remaining DRM risk.
