@@ -14,6 +14,7 @@ string One(string text) => Eq.Parse(text).ToString().TrimEnd();
 
 string samples = Path.Combine(AppContext.BaseDirectory, "samples");
 string root = Path.Combine(Path.GetTempPath(), "monoeq-tests-" + Guid.NewGuid());
+string Import(Store store, Kind kind, string file) => store.Create(kind, Path.GetFileNameWithoutExtension(file), Store.ReadFile(file));
 const string headset = "{11111111-2222-3333-4444-555555555555}", mic = "{66666666-2222-3333-4444-555555555555}";
 
 Test("REW file with decimal commas", () =>
@@ -67,14 +68,14 @@ Test("import, choose, bypass", () =>
     var store = new Store(root);
     Equal(0, store.Read().Count);
     string file = Path.Combine(samples, "autoeq.txt");
-    Equal("autoeq", store.Import(Kind.Headset, file).Profile);
+    Equal("autoeq", Import(store, Kind.Headset, file));
     File.WriteAllText(Path.Combine(root, "headset", "autoeq.txt"), "Preamp: -1 dB\nVSTPlugin: Library evil.dll\nFilter: ON PK Fc 100 Hz Gain 11.5 dB Q 1");
-    Equal("autoeq (2)", store.Import(Kind.Headset, file).Profile);
+    Equal("autoeq (2)", Import(store, Kind.Headset, file));
     Equal("autoeq|autoeq (2)", string.Join('|', store.Profiles(Kind.Headset)));
     Equal(0, store.Profiles(Kind.Mic).Count);
 
     File.WriteAllText(Path.Combine(root, "mic", "..", "voice.txt"), "Preamp: 6 dB");
-    store.Import(Kind.Mic, Path.Combine(root, "voice.txt"));
+    Import(store, Kind.Mic, Path.Combine(root, "voice.txt"));
     Device[] devices = [new(headset, Kind.Headset, "autoeq"), new(mic, Kind.Mic, "voice")];
     Equal(0, store.Write(devices).Count);
     string config = File.ReadAllText(Path.Combine(root, "config.txt"));
@@ -108,13 +109,12 @@ Test("microphone settings", () =>
     Equal("Voice|Voice (2)", string.Join('|', store.Profiles(Kind.Mic)));
     Throws<FormatException>(() => store.SetMic(@"..\headset\x", on));
 
-    // An import may bring them along, but a headset never gets them.
+    // An equalizer file never brings them along, and a headset never gets them.
     string source = Path.Combine(root, "voice", "source.txt");
     File.WriteAllText(source, on.ToString());
-    Equal("source", store.Import(Kind.Mic, source).Profile);
-    Throws<FormatException>(() => store.Import(Kind.Headset, source));
+    Throws<FormatException>(() => Store.ReadFile(source));
     File.AppendAllText(source, "\nPreamp: -1 dB");
-    store.Import(Kind.Headset, source);
+    Import(store, Kind.Headset, source);
     File.WriteAllText(Path.Combine(root, "voice", "headset", "source.txt"), "Mic: Noise full Echo on Level on\nPreamp: -1 dB");
     store.Write([new(headset, Kind.Headset, "source"), new(mic, Kind.Mic, "Voice")]);
     string config = File.ReadAllText(Path.Combine(root, "voice", "config.txt"));
@@ -141,9 +141,9 @@ Test("files of the user are left alone", () =>
     Equal("Preamp: -3 dB", File.ReadAllText(config));
     string junk = Path.Combine(root, "junk.txt");
     File.WriteAllText(junk, "Hello: world");
-    Throws<FormatException>(() => store.Import(Kind.Headset, junk));
+    Throws<FormatException>(() => Import(store, Kind.Headset, junk));
     File.WriteAllText(junk, "Preamp: 0 dB\nInclude: other.txt");
-    Throws<FormatException>(() => store.Import(Kind.Headset, junk));
+    Throws<FormatException>(() => Import(store, Kind.Headset, junk));
     Equal(false, store.Profiles(Kind.Headset).Contains("junk"));
 });
 
@@ -165,20 +165,8 @@ Test("sound templates and dots", () =>
     store.Create(Kind.Mic, "Voice", Sound.NewMic);
     string file = Path.Combine(root, "dots", "mic", "Voice.txt");
     File.WriteAllText(file, "# mine\n" + File.ReadAllText(file));
-    store.SetBands(Kind.Mic, "Voice", Sound.Flat);
+    store.SetEq(Kind.Mic, "Voice", Sound.Flat);
     Equal($"# mine\r\n{Sound.NewMic.Mic}\r\n{flat}", File.ReadAllText(file));
-});
-Test("rename", () =>
-{
-    var store = new Store(Path.Combine(root, "rename"));
-    string file = Path.Combine(samples, "autoeq.txt");
-    store.Import(Kind.Headset, file);
-    store.Import(Kind.Headset, file);
-    Equal("Music", store.Rename(Kind.Headset, "autoeq", " Music "));
-    Equal("music", store.Rename(Kind.Headset, "Music", "music"));
-    foreach (string bad in new[] { "", " ", @"..\x", "a:b", "a\nb", "AUTOEQ (2)" }) Throws<FormatException>(() => store.Rename(Kind.Headset, "music", bad));
-    Throws<FormatException>(() => store.Rename(Kind.Headset, @"..\config", "x"));
-    Equal("autoeq (2)|music", string.Join('|', store.Profiles(Kind.Headset)));
 });
 Test("engine check names the first obstacle", () =>
 {
@@ -204,8 +192,8 @@ Test("popup", () =>
         {
             string folder = Path.Combine(root, "popup");
             var store = new Store(folder);
-            store.Import(Kind.Headset, Path.Combine(samples, "autoeq.txt"));
-            store.Import(Kind.Headset, Path.Combine(samples, "rew.txt"));
+            Import(store, Kind.Headset, Path.Combine(samples, "autoeq.txt"));
+            Import(store, Kind.Headset, Path.Combine(samples, "rew.txt"));
             Device[] devices = [new(headset, Kind.Headset, "autoeq"), new(mic, Kind.Mic, "gone")];
             store.Write(devices);
             using var popup = new Monoeq.UI.Popup(store);
@@ -215,24 +203,24 @@ Test("popup", () =>
             void Click(Func<Button, bool> which) => typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .Invoke(All(popup).OfType<Button>().Last(which), [EventArgs.Empty]);
             void Tab(string name) => Click(b => b.Text == name);
-            var choice = Find<ComboBox>("Profile");
             var sound = Find<ComboBox>("Sound");
-            Equal("gone", (string)choice.SelectedItem!);
             Equal(true, store.Read().SequenceEqual(devices));
             Equal(true, Find<CheckBox>("On").Checked);
             Find<CheckBox>("On").Checked = false;
-            Tab("Headset");
-            Equal("autoeq", (string)choice.SelectedItem!);
-            choice.SelectedItem = "rew";
-            devices = [devices[0] with { Profile = "rew" }, devices[1] with { Bypass = true }];
+            devices[1] = devices[1] with { Bypass = true };
             Equal(true, store.Read().SequenceEqual(devices));
+            // Opening the window switches it on again.
+            using (new Monoeq.UI.Popup(store)) { }
+            Equal(false, store.Read()[1].Bypass);
+            Find<CheckBox>("On").Checked = true;
+            Tab("Headset");
 
-            // Someone's own equalizer is never replaced: a template makes a new profile.
+            // Someone's own equalizer is never replaced: a template makes a new file.
             Equal("Imported", (string)sound.SelectedItem!);
-            string before = store.Load(Kind.Headset, "rew").ToString();
+            string before = store.Load(Kind.Headset, "autoeq").ToString();
             sound.SelectedItem = "More bass";
             Equal("Music", store.Read()[0].Profile);
-            Equal(before, store.Load(Kind.Headset, "rew").ToString());
+            Equal(before, store.Load(Kind.Headset, "autoeq").ToString());
             Equal(false, sound.Items.Contains("Imported"));
 
             // Moving a dot leaves the template, and trying another template does not lose the dots.
@@ -246,35 +234,54 @@ Test("popup", () =>
             sound.SelectedItem = "Custom";
             Equal(6.5, Sound.Dots(store.Load(Kind.Headset, "Music"))![0].Gain);
             Equal("Music", store.Read()[0].Profile);
-            Click(b => b.Text == "Copy");
+
+            // Import replaces the dots, and what was exported gives the same sound again.
+            string exported = Path.Combine(root, "exported.txt");
+            popup.Import(Path.Combine(samples, "rew.txt"));
+            Equal("Imported", (string)sound.SelectedItem!);
+            Equal("Music", store.Read()[0].Profile);
+            popup.Export(exported);
+            Equal(Eq.Parse(File.ReadAllText(Path.Combine(samples, "rew.txt"))).ToString(), File.ReadAllText(exported));
+            sound.SelectedItem = "Flat";
             Equal("Music (2)", store.Read()[0].Profile);
-            choice.SelectedIndex = 0;
-            Equal(null, store.Read()[0].Profile);
-            Equal("Flat", (string)sound.SelectedItem!);
 
             // Made-up devices cannot be opened.
             Tab("Microphone");
             Find<CheckBox>("Listen to the microphone").Checked = true;
             Equal(false, Find<CheckBox>("Listen to the microphone").Checked);
             Equal(true, All(popup).Any(c => c.Text.Contains("cannot be played")));
-            // The microphone settings work without a profile and create one.
-            choice.SelectedIndex = 0;
-            Find<ComboBox>("Remove noise").SelectedIndex = 2;
+            // The settings file is gone, so the first change creates one.
+            Find<TrackBar>("Remove noise").Value = 2;
             Equal("Voice", store.Read()[1].Profile);
             Find<CheckBox>("Remove echo").Checked = true;
             Find<CheckBox>("Even volume").Checked = true;
-            Find<ComboBox>("Remove noise").SelectedIndex = 1;
+            // The mouse picks the nearest step: press on the left end, drag to the middle.
+            using (var slider = new Monoeq.UI.StepSlider("Off", "Light", "Full") { Size = new(200, 24), Value = 2 })
+            {
+                void Mouse(int message, int x)
+                {
+                    var m = Message.Create(slider.Handle, message, 0, x);
+                    typeof(Control).GetMethod("WndProc", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(slider, [m]);
+                }
+                Mouse(0x0201, 3); Equal(0, slider.Value);
+                Mouse(0x0200, 80); Equal(1, slider.Value);
+                Mouse(0x0202, 80); Mouse(0x0200, 150); Equal(1, slider.Value);
+            }
+            Find<TrackBar>("Remove noise").Value = 1;
             sound.SelectedItem = "Studio";
             Equal(new MicSettings(Noise.Light, true, true), store.Load(Kind.Mic, "Voice").Mic);
             Equal(Sound.NewMic.ToString().Split("Mic:")[0], store.Load(Kind.Mic, "Voice").ToString().Split("Mic:")[0]);
             Equal(1, store.Profiles(Kind.Mic).Count);
+            // An import leaves the other settings of the microphone alone.
+            popup.Import(exported);
+            Equal(new MicSettings(Noise.Light, true, true), store.Load(Kind.Mic, "Voice").Mic);
             store.SetMic("Voice", new MicSettings());
             Tab("Microphone");
             Equal(false, Find<CheckBox>("Remove echo").Checked);
             // A change that cannot be written must not look as if it was.
             File.WriteAllText(Path.Combine(folder, "config.txt"), "Preamp: -3 dB");
-            choice.SelectedIndex = 0;
-            Equal("Voice", (string)choice.SelectedItem!);
+            Find<CheckBox>("On").Checked = false;
+            Equal(true, Find<CheckBox>("On").Checked);
             Equal(true, All(popup).Any(c => c.Text.Contains("was not written by monoeq")));
 
             // The first start switches everything on. Needs a microphone, whose id only goes to the test folder.
@@ -283,10 +290,10 @@ Test("popup", () =>
             using (new Monoeq.UI.Popup(empty)) { }
             Equal("Voice", empty.Read().Single(d => d.Kind == Kind.Mic).Profile);
             Equal(Sound.NewMic.ToString(), empty.Load(Kind.Mic, "Voice").ToString());
-            // Someone who chose no profile keeps that.
+            // A microphone without settings gets them too.
             empty.Write([new(mic, Kind.Mic, null)]);
             using (new Monoeq.UI.Popup(empty)) { }
-            Equal(null, empty.Read().Single(d => d.Kind == Kind.Mic).Profile);
+            Equal("Voice", empty.Read().Single(d => d.Kind == Kind.Mic).Profile);
         }
         catch (Exception e) { error = e; }
     });
@@ -316,7 +323,7 @@ else Test("the engine plays the calculated curve", () =>
         Directory.CreateDirectory(folder);
         var store = new Store(folder);
         File.WriteAllText(source, text);
-        string profile = store.Import(Kind.Headset, source).Profile;
+        string profile = Import(store, Kind.Headset, source);
         store.Write([new(mic, Kind.Headset, "case"), new(headset, Kind.Headset, profile)]);
         using var process = Process.Start(new ProcessStartInfo(engine, ["--response", Path.Combine(folder, "config.txt")]) { RedirectStandardOutput = true })!;
         string output = process.StandardOutput.ReadToEnd();

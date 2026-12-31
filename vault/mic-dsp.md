@@ -58,7 +58,7 @@ FastEnhancer sizes leave out ONNX Runtime 1.32 (`onnxruntime.dll`, 20.6 MB), whi
 ## Building blocks
 
 - **Noise models:** [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), crate `libDF` with its own locked `tract` 0.21.4, since newer versions do not compile; and [RNNoise](https://github.com/xiph/rnnoise). Pinned commits are in `bench/run.sh`.
-- **Echo and levelling:** [sonora](https://github.com/dignifiedquire/sonora), BSD-3-Clause, a Rust port of WebRTC audio processing. `sonora-aec3` cancels echo; `sonora-agc2` levels speech and limits.
+- **Echo and levelling:** [sonora](https://github.com/dignifiedquire/sonora), BSD-3-Clause, a Rust port of WebRTC audio processing. `sonora-aec3` cancels echo; `sonora-agc2` limits peaks.
 - Everything runs at 48 kHz in 10 ms frames. Other rates need resampling or must pass through visibly.
 
 ## Order
@@ -74,11 +74,11 @@ Measured offline 2026-12-31 with the tests of `engine/dsp` and `Benchmark`, on g
 | Voice accuracy in that noise, 15 dB in | light 17, full 19 dB |
 | Echo at 60 ms, clocks 100 ppm apart | 38 dB lower; 58 dB through two engine instances on one clock |
 | Voice during echo | accuracy falls from 10 to 6 dB, so the voice changes while the headset plays loudly |
-| Levelling | voices at -46, -26 and -12 dBFS end at -18.5, -17.4 and -16.5 LUFS |
+| Levelling | voices at -46, -26 and -12 dBFS end at -18.3, -17.0 and -16.2 dBFS. With -26, -8 and -50 dBFS following each other, each part ends between -20.0 and -16.2 from its third second on |
 | Full chain at mic pace, busy PC, 10 ms per block | 50 to 73% of one core, 59 to 230 of 1500 blocks late in five runs |
 | Same with 20 ms per block (built) | 64 to 72% of one core, 6 or 7 of 1500 blocks late in three runs |
 
-- Levelling aims at the usual loudness of a recorded voice, -16 to -19 LUFS. AGC2 alone ended near -25, which the user found very quiet in the live test. AGC2 can only raise, so the sound is first turned down by 14 dB and at the end raised by 8 dB; loud voices then get quieter too. Each recording starts at its own loudness and moves by at most 6 dB per second.
+- Levelling is our own (`Leveller` in `back.rs`) since 2027-01-01 and aims at a fixed loudness, about -17 dBFS. It measures the last 0.4 s of speech, turns down within 0.05 s and up within 0.5 s, and holds the gain in pauses. AGC2 was dropped for this because it adapts by at most 6 dB per second and remembers loud speech for long; only its limiter is still used. The gain is limited to 40 dB, and so that background noise stays below -40 dBFS: with noise reduction off in a loud room, a whisper therefore stays quieter.
 - `Benchmark` switches off Windows' power throttling for itself. Otherwise Windows 11 can give it a 15.6 ms timer, sound arrives in bursts, and a third of the blocks count as late.
 - RNNoise is built without AVX2, because a CPU without it would crash the audio engine.
 - DeepFilterNet3 only loads in a release build: a debug check in `tract` rejects the model.

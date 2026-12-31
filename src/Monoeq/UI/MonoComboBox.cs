@@ -34,18 +34,7 @@ internal sealed class MonoComboBox : ComboBox
         int pad = LogicalToDeviceUnits(4), form = FindForm() is { } f ? PointToScreen(new Point(Width, 0)).X - f.Left - LogicalToDeviceUnits(Look.Pad) : Width;
         int text = Items.Cast<object>().Max(i => TextRenderer.MeasureText(i.ToString(), Font, Size.Empty, TextFormatFlags.NoPrefix).Width);
         int width = Math.Clamp(text + LogicalToDeviceUnits(20) + pad * 2, Width, Math.Max(Width, form));
-        var list = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = false, BackColor = Look.Field, ForeColor = Look.Text, Font = Font, Renderer = new ListRenderer(), ShowItemToolTips = false, AccessibleName = AccessibleName };
-        list.HandleCreated += (_, _) => WindowChrome.RoundedFrame(list.Handle);
-        for (int i = 0; i < Items.Count; i++)
-        {
-            int index = i;
-            var item = new ToolStripMenuItem(Items[i]?.ToString()) { AutoSize = false, Margin = Padding.Empty, Size = new Size(width, LogicalToDeviceUnits(28)) };
-            item.Click += (_, _) => SelectedIndex = index;
-            list.Items.Add(item);
-        }
-        list.Padding = new Padding(0, pad, 0, pad);
-        list.MaximumSize = new Size(width, LogicalToDeviceUnits(320));
-        list.MinimumSize = new Size(width, 0);
+        var list = MakeList(this, width, Items.Cast<object>().Select((item, i) => (item.ToString() ?? "", (Action)(() => SelectedIndex = i))));
         list.Closed += (_, _) => { closedAt = Environment.TickCount64; List = null; if (IsHandleCreated) BeginInvoke(list.Dispose); };
         List = list;
         // Above the box when there is no room below, because Windows would push the list over the box.
@@ -53,6 +42,24 @@ internal sealed class MonoComboBox : ComboBox
         bool fits = PointToScreen(new Point(0, below + height)).Y <= Screen.FromControl(this).WorkingArea.Bottom;
         list.Show(this, new Point(Width - width, fits ? below : -height - pad));
         if (SelectedIndex >= 0) list.Items[SelectedIndex].Select();
+    }
+
+    /// <summary>A menu in the look of these lists. The caller shows it, and disposes it once it is closed.</summary>
+    internal static ContextMenuStrip MakeList(Control owner, int width, IEnumerable<(string Text, Action Click)> entries)
+    {
+        int pad = owner.LogicalToDeviceUnits(4);
+        var list = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = false, BackColor = Look.Field, ForeColor = Look.Text, Font = owner.Font, Renderer = new ListRenderer(), ShowItemToolTips = false, AccessibleName = owner.AccessibleName };
+        list.HandleCreated += (_, _) => WindowChrome.RoundedFrame(list.Handle);
+        foreach (var (text, click) in entries)
+        {
+            var item = new ToolStripMenuItem(text) { AutoSize = false, Margin = Padding.Empty, Size = new Size(width, owner.LogicalToDeviceUnits(28)) };
+            item.Click += (_, _) => click();
+            list.Items.Add(item);
+        }
+        list.Padding = new Padding(0, pad, 0, pad);
+        list.MaximumSize = new Size(width, owner.LogicalToDeviceUnits(320));
+        list.MinimumSize = new Size(width, 0);
+        return list;
     }
 
     sealed class ListRenderer : ToolStripRenderer

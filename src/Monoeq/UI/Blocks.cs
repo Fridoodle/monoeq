@@ -72,7 +72,7 @@ internal sealed class Card : Panel
     protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(Look.Behind(this)); Look.Fill(e.Graphics, new RectangleF(0, 0, Width, Height), LogicalToDeviceUnits(Look.Radius), BackColor); }
 }
 
-// Buttons or cards side by side, sharing the width evenly; only the visible ones take part.
+// Buttons or cards side by side, sharing the width evenly; icon switches stay square. Only the visible ones take part.
 internal sealed class Row : BlockPanel
 {
     public Row(params Control[] blocks) { BackColor = Look.Page; foreach (var b in blocks) Controls.Add(b); }
@@ -81,8 +81,9 @@ internal sealed class Row : BlockPanel
     {
         base.OnLayout(e);
         var shown = Controls.Cast<Control>().Where(IsShown).ToList();
-        int gap = LogicalToDeviceUnits(Look.Gap), x = 0, count = Math.Max(1, shown.Count), width = (Width - gap * (count - 1)) / count;
-        foreach (var c in shown) { c.SetBounds(x, 0, width, Height); x += width + gap; }
+        int icons = shown.Count(c => c is IconToggle), gap = LogicalToDeviceUnits(Look.Gap), x = 0;
+        int width = (Width - gap * (shown.Count - 1) - Height * icons) / Math.Max(1, shown.Count - icons);
+        foreach (var c in shown) { int w = c is IconToggle ? Height : width; c.SetBounds(x, 0, w, Height); x += w + gap; }
     }
 }
 
@@ -155,16 +156,70 @@ internal sealed class MonoToggle : CheckBox
     }
 }
 
-// A rounded input field around a borderless text box.
-internal sealed class Field : Panel
+// On/off switch drawn as a square block with an icon: white while it is on.
+internal sealed class IconToggle : CheckBox
 {
-    public TextBox Box { get; }
-    public Field(TextBox box)
+    bool hover;
+    public IconToggle(string glyph)
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Box = box; BackColor = Look.Field; box.BorderStyle = BorderStyle.None; box.BackColor = Look.Field; box.ForeColor = Look.Text; Controls.Add(box); Click += (_, _) => box.Focus();
+        FlatStyle = FlatStyle.Flat; AutoSize = false; Cursor = Cursors.Hand; Text = glyph; Font = Look.Icons(11);
     }
-    public override Size GetPreferredSize(Size proposed) => new(LogicalToDeviceUnits(120), LogicalToDeviceUnits(Look.RowHeight - 8));
-    protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); int pad = LogicalToDeviceUnits(8); Box.SetBounds(pad, (Height - Box.Height) / 2, Math.Max(0, Width - pad * 2), Box.Height); }
-    protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(Look.Behind(this)); Look.Fill(e.Graphics, new RectangleF(0, 0, Width, Height), LogicalToDeviceUnits(Look.Radius - 2), BackColor); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(Look.Behind(this));
+        var fill = Checked ? Look.Text : Look.Card; if (hover && Enabled) fill = Look.Shade(fill, Checked ? -22 : 16);
+        Look.Fill(g, new RectangleF(0, 0, Width, Height), LogicalToDeviceUnits(Look.Radius), fill);
+        TextRenderer.DrawText(g, Text, Font, ClientRectangle, !Enabled ? Look.Off : Checked ? Look.Page : Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -4, -4), Look.Muted, fill);
+    }
+}
+
+// A slider with a few named steps. Windows' own slider handles the keyboard and screen readers; the mouse picks the
+// nearest step anywhere on it, and the wheel scrolls the page.
+internal sealed class StepSlider : TrackBar
+{
+    readonly string[] steps;
+    public StepSlider(params string[] steps)
+    {
+        this.steps = steps;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        AutoSize = false; TickStyle = TickStyle.None; Maximum = steps.Length - 1; LargeChange = 1; Cursor = Cursors.Hand; BackColor = Look.Card;
+        AccessibleDescription = steps[0];
+    }
+    float Knob => LogicalToDeviceUnits(14);
+    float Track => Width - LogicalToDeviceUnits(48);
+    protected override void WndProc(ref Message m)
+    {
+        const int MouseMove = 0x0200, LeftDown = 0x0201, LeftUp = 0x0202, LeftDoubleClick = 0x0203;
+        if (m.Msg == WheelToPage.WmMouseWheel && WheelToPage.Forward(this, ref m)) return;
+        if (m.Msg is LeftDown or LeftDoubleClick) { Focus(); Capture = true; Pick(m.LParam); return; }
+        if (m.Msg == MouseMove && Capture) { Pick(m.LParam); return; }
+        if (m.Msg == LeftUp) { Capture = false; return; }
+        base.WndProc(ref m);
+    }
+    void Pick(IntPtr position)
+    {
+        int x = (short)(position.ToInt64() & 0xFFFF);
+        Value = Math.Clamp((int)Math.Round((x - Knob / 2) / (Track - Knob) * Maximum), 0, Maximum);
+    }
+    protected override void OnValueChanged(EventArgs e) { AccessibleDescription = steps[Value]; Invalidate(); base.OnValueChanged(e); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    public override Size GetPreferredSize(Size proposed) => new(LogicalToDeviceUnits(200), LogicalToDeviceUnits(24));
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(BackColor);
+        float knob = Knob, line = LogicalToDeviceUnits(4), middle = Height / 2f, span = Track - knob, x = span * Value / Maximum;
+        var color = Enabled ? Look.Text : Look.Off;
+        Look.Fill(g, new RectangleF(0, middle - line / 2, Track, line), line / 2, Look.Off);
+        if (Value > 0) Look.Fill(g, new RectangleF(0, middle - line / 2, x + knob / 2, line), line / 2, color);
+        for (int i = 0; i <= Maximum; i++)
+            if (i != Value) { float dot = LogicalToDeviceUnits(8); Look.Fill(g, new RectangleF(span * i / Maximum + (knob - dot) / 2, middle - dot / 2, dot, dot), dot / 2, i < Value ? color : Look.Off); }
+        if (Focused) { float ring = LogicalToDeviceUnits(20); Look.Fill(g, new RectangleF(Math.Max(0, x + (knob - ring) / 2), middle - ring / 2, ring, ring), ring / 2, Look.Off); }
+        Look.Fill(g, new RectangleF(x, middle - knob / 2, knob, knob), knob / 2, color);
+        TextRenderer.DrawText(g, steps[Value], Font, ClientRectangle, color, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+    }
 }

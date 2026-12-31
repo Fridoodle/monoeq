@@ -32,19 +32,15 @@ public sealed partial class Store(string folder)
         return Path.Combine(ProfileFolder(kind), profile + ".txt");
     }
 
-    /// <summary>Copies the understood lines of an EQ file into a new profile. An existing profile is never replaced.</summary>
-    /// <returns>The profile name, and the lines that were left out.</returns>
+    /// <summary>Reads the equalizer from any supported file. The microphone settings of a profile are not part of it.</summary>
     /// <exception cref="FormatException">The file cannot be used. The message is meant for the user.</exception>
-    public (string Profile, IReadOnlyList<string> Skipped) Import(Kind kind, string file)
+    public static Eq ReadFile(string file)
     {
-        var eq = Eq.Parse(ReadText(file));
-        if (kind == Kind.Headset) eq = eq with { Mic = null };
-        if (eq.Mic == null && !eq.Lines.Any(l => l is Band or GraphicEq) && (eq.Skipped.Count > 0 || !eq.Lines.Any(l => l is Preamp)))
+        var eq = Eq.Parse(ReadText(file)) with { Mic = null };
+        if (!eq.Lines.Any(l => l is Band or GraphicEq) && (eq.Skipped.Count > 0 || !eq.Lines.Any(l => l is Preamp)))
             throw new FormatException(eq.Skipped.Count == 0 ? "No equalizer settings found in this file."
                 : "No supported equalizer settings found. Not supported: " + string.Join(" | ", eq.Skipped.Take(3)));
-
-        string name = Path.GetFileNameWithoutExtension(file).Trim();
-        return (Create(kind, name.Length == 0 ? "Imported" : name, eq), eq.Skipped);
+        return eq;
     }
 
     /// <summary>Writes a new profile. An existing one is never replaced.</summary>
@@ -67,8 +63,8 @@ public sealed partial class Store(string folder)
     public void SetMic(string profile, MicSettings settings) => Replace(Kind.Mic, profile, l => l.Split(':')[0].Trim() == "Mic", [settings.ToString()]);
 
     /// <summary>Changes the equalizer in a profile and leaves every other line of it alone.</summary>
-    public void SetBands(Kind kind, string profile, IReadOnlyList<Band> bands) =>
-        Replace(kind, profile, l => Eq.Parse(l).Lines.Count > 0, bands.Select(b => b.ToString()));
+    public void SetEq(Kind kind, string profile, IReadOnlyList<EqLine> lines) =>
+        Replace(kind, profile, l => Eq.Parse(l).Lines.Count > 0, lines.Select(l => l.ToString()));
 
     void Replace(Kind kind, string profile, Func<string, bool> old, IEnumerable<string> added)
     {
@@ -78,26 +74,6 @@ public sealed partial class Store(string folder)
         File.WriteAllText(temp, string.Join("\r\n", [.. lines, .. added, ""]));
         File.Move(temp, path, overwrite: true);
     }
-
-    /// <summary>Renames a profile. The caller then writes the devices that use it.</summary>
-    /// <returns>The new name as stored.</returns>
-    /// <exception cref="FormatException">The name cannot be used. The message is meant for the user.</exception>
-    public string Rename(Kind kind, string profile, string name)
-    {
-        name = name.Trim();
-        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            throw new FormatException("This name cannot be used.");
-        string from = ProfilePath(kind, profile), to = ProfilePath(kind, name);
-        // Changing only upper and lower case finds the profile itself.
-        if (File.Exists(to) && !name.Equals(profile, StringComparison.OrdinalIgnoreCase))
-            throw new FormatException("There is already a profile with this name.");
-        File.Move(from, to);
-        return name;
-    }
-
-    /// <summary>Moves a profile to the recycle bin.</summary>
-    public void Delete(Kind kind, string profile) => Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(ProfilePath(kind, profile),
-        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
 
     public IReadOnlyList<Device> Read()
     {

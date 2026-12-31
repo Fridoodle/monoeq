@@ -1,19 +1,76 @@
 //! Levelling and limiter, in the callback. A new stage is built outside of it and handed over without a lock.
 
 use crate::{LEVEL, LIMIT, MAX_CHANNELS};
-use sonora::config::{AdaptiveDigital, CaptureLevelAdjustment, FixedDigital, GainController2, MaxProcessingRate, Pipeline};
+use sonora::config::{FixedDigital, GainController2, MaxProcessingRate, Pipeline};
 use sonora::{AudioProcessing, Config, StreamConfig};
 use std::array::from_fn;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicPtr, Ordering::*};
 
-/// The levelling can only raise a voice, so it is first turned down: loud ones then come out lower than they went in.
-const DOWN_DB: f32 = 14.0;
-/// It ends near -25 LUFS, but a normal voice recording has -16 to -19. The limiter holds the peaks of the rest.
-const UP_DB: f32 = 8.0;
+/// The loudness every voice is brought to, in dBFS. A normal voice recording has -16 to -19; the limiter holds the peaks.
+const TARGET_DB: f32 = -16.5;
+const MAX_GAIN_DB: f32 = 40.0;
+/// Quieter frames are never a voice.
+const SILENCE_DB: f32 = -60.0;
+/// A voice stands out this far from the background noise.
+const ABOVE_NOISE_DB: f32 = 8.0;
+/// Background noise is not raised above this.
+const MAX_NOISE_DB: f32 = -40.0;
+/// Single frames may be this much louder than the voice as a whole.
+const PEAK_DB: f32 = 10.0;
+/// Frames of 10 ms: the voice is measured over the last 0.4 s of speech, the noise is the quietest frame of 1.5 to 3 s.
+const VOICE_FRAMES: usize = 40;
+const NOISE_FRAMES: usize = 150;
+
+/// Finds the gain that brings the voice to `TARGET_DB`. Forgets quickly, so a whisper after a scream is raised at once.
+/// It holds the gain in pauses, so that they do not fill with noise.
+struct Leveller {
+    voice: [f32; VOICE_FRAMES],
+    heard: usize,
+    noise: [f32; 2],
+    frames: usize,
+    gain_db: f32,
+}
+
+impl Leveller {
+    fn new() -> Self {
+        Self { voice: [0.0; VOICE_FRAMES], heard: 0, noise: [f32::INFINITY; 2], frames: 0, gain_db: 0.0 }
+    }
+
+    /// `power` is the mean square of the next frame. Returns the gain in dB for its end.
+    fn next(&mut self, power: f32) -> f32 {
+        // Digital silence, such as a muted microphone, says nothing about the noise.
+        if power < 1e-14 {
+            return self.gain_db;
+        }
+        let level = 10.0 * power.log10();
+        if self.frames == NOISE_FRAMES {
+            self.noise = [self.noise[1], f32::INFINITY];
+            self.frames = 0;
+        }
+        self.frames += 1;
+        self.noise[1] = self.noise[1].min(level);
+        let noise = self.noise[0].min(self.noise[1]);
+        if level > SILENCE_DB && level > noise + ABOVE_NOISE_DB {
+            self.voice[self.heard % VOICE_FRAMES] = power;
+            self.heard += 1;
+            let known = self.heard.min(VOICE_FRAMES);
+            let voice = 10.0 * (self.voice[..known].iter().sum::<f32>() / known as f32).log10();
+            let most = (MAX_NOISE_DB - noise).clamp(0.0, MAX_GAIN_DB);
+            let wanted = (TARGET_DB - voice).min(most);
+            // Down within 0.05 s, up within 0.5 s, so that the gaps between words are not pumped up.
+            self.gain_db += (wanted - self.gain_db) * if wanted < self.gain_db { 0.2 } else { 0.02 };
+        }
+        // The start of a scream is turned down in the same frame.
+        self.gain_db = self.gain_db.min((TARGET_DB + PEAK_DB - level).max(-MAX_GAIN_DB));
+        self.gain_db
+    }
+}
 
 pub struct Back {
+    leveller: Option<Leveller>,
+    /// Only the limiter.
     apm: AudioProcessing,
     input: Vec<Vec<f32>>,
     output: Vec<Vec<f32>>,
@@ -26,16 +83,10 @@ pub struct Back {
 
 impl Back {
     fn new(rate: usize, channels: usize, level: bool) -> Self {
-        // Every recording starts at the loudness it came in with.
-        let adaptive = AdaptiveDigital { initial_gain_db: DOWN_DB - UP_DB, ..Default::default() };
-        let down = CaptureLevelAdjustment { pre_gain_factor: 10f32.powf(-DOWN_DB / 20.0), ..Default::default() };
         let config = Config {
             pipeline: Pipeline { maximum_internal_processing_rate: MaxProcessingRate::Rate48kHz, ..Default::default() },
-            capture_level_adjustment: level.then_some(down),
-            // The limiter is part of this and always on.
             gain_controller2: Some(GainController2 {
-                adaptive_digital: level.then_some(adaptive),
-                fixed_digital: FixedDigital { gain_db: if level { UP_DB } else { 0.0 } },
+                fixed_digital: FixedDigital { gain_db: 0.0 },
                 ..Default::default()
             }),
             ..Default::default()
@@ -43,6 +94,7 @@ impl Back {
         let stream = StreamConfig::new(rate as u32, channels as u16);
         let buffers = || vec![vec![0.0; rate / 100]; channels];
         let mut back = Self {
+            leveller: level.then(Leveller::new),
             apm: AudioProcessing::builder().config(config).capture_config(stream).build(),
             input: buffers(),
             output: buffers(),
@@ -58,6 +110,16 @@ impl Back {
 
     fn frame(&mut self) {
         let channels = self.input.len();
+        if let Some(leveller) = &mut self.leveller {
+            let power = |x: &Vec<f32>| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
+            let loudest = self.input.iter().map(power).fold(0.0, f32::max);
+            let factor = |db: f32| 10f32.powf(db / 20.0);
+            let from = factor(leveller.gain_db);
+            let step = (factor(leveller.next(loudest)) - from) / self.input[0].len() as f32;
+            for sound in &mut self.input {
+                sound.iter_mut().enumerate().for_each(|(i, x)| *x *= from + step * (i + 1) as f32);
+            }
+        }
         let input: [&[f32]; MAX_CHANNELS] = from_fn(|c| self.input.get(c).map_or(&[][..], |x| x));
         let mut output = self.output.iter_mut();
         let mut output: [&mut [f32]; MAX_CHANNELS] = from_fn(|_| output.next().map_or(&mut [][..], |x| x));

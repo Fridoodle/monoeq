@@ -327,6 +327,25 @@ fn levelling_and_limiter() {
     assert!(y.iter().all(|x| x.abs() <= 1.0));
 }
 
+/// Whatever came before, a voice ends at the same loudness within two seconds, and noise alone is not raised.
+#[test]
+fn levelling_forgets() {
+    let voice: Vec<f32> = speech().iter().copied().cycle().take(48_000 * 6).collect();
+    let levels = [-26.0, -8.0, -26.0, -50.0, -8.0, -50.0, -26.0];
+    let mut x: Vec<f32> = levels.iter().flat_map(|level| at_level(&voice, *level)).collect();
+    x.iter_mut().zip(white(48_000 * 42, 9, 1.0)).for_each(|(x, n)| *x += n * 0.0002);
+    let mut rig = Rig::new(48_000, 2, LEVEL | LIMIT);
+    let y = rig.run(&x, 480);
+    let ends: Vec<f64> = (0..levels.len()).map(|i| db(&y[48_000 * (i * 6 + 2)..48_000 * (i * 6 + 6)])).collect();
+    println!("voices at {levels:?} dB end at {ends:.1?}");
+    assert!(y.iter().all(|y| y.abs() <= 1.0));
+    assert!(ends.iter().all(|end| (-20.5..-14.5).contains(end)), "{ends:?}");
+    let hiss = at_level(&white(48_000 * 10, 4, 1.0), -50.0);
+    let y = Rig::new(48_000, 1, LEVEL | LIMIT).run(&hiss, 480);
+    println!("hiss at -50 dB: {:.1} dB", db(&y[48_000..]));
+    assert!(db(&y[48_000..]) < -45.0);
+}
+
 #[test]
 fn odd_blocks_and_changing_settings() {
     let _turn = REFERENCE.lock().unwrap_or_else(|e| e.into_inner());

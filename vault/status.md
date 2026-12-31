@@ -7,6 +7,8 @@ description: Current state, milestones and next step.
 
 Popup rework, 2027-01-01: movable window with tabs, templates and draggable EQ, see [[design]]. Checked on screen at 100 % scaling with a temporary settings folder: dragging a dot and the window, minimizing, losing the focus, second start. Not tried: how the templates sound, dragging a dot on a live device, other scalings.
 
+Second rework, 2027-01-01: fixed loudness in the engine, no profiles, noise slider, import and export, notification on closing. Built and tested offline. **The installed engine is still the old one:** the new levelling is only heard after `engine/install.ps1` has run again. Not tried: the levelling on a real voice, the open import menu on screen.
+
 ## Milestones
 1. **Noise test:** done 2026-12-31. DeepFilterNet3 chosen, RNNoise "little" as the light version, see [[mic-dsp]].
 2. **Engine fork:** done 2026-12-31. Source, trimming, own identity, build and offline checks, see `engine/README.md`. The Spotify check with only `DisableProtectedAudioDG=1` had passed before.

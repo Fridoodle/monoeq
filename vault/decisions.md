@@ -27,3 +27,8 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2027-01-01: Microphone processing is on by default, with a template that makes cheap headset microphones sound more professional. Why: user's request.
 - 2027-01-01: Basic settings (device, effects, sound) are on the first page; profiles are in an Advanced submenu. Listen sits beside the level. Why: user's request.
 - 2027-01-01: The EQ can be set by dragging three dots, and has three basic templates. Why: user's request.
+- 2027-01-01: No profiles in the app. Replaces the switchable profiles of the spec and the Advanced submenu. Why: user's request.
+- 2027-01-01: Even volume brings every voice to one fixed loudness, whatever came before. Why: user's request; the old levelling stayed wrong after a scream or a whisper.
+- 2027-01-01: Noise reduction is a slider with Off, Light and Full; Listen is an icon beside the level; EQ import and export are in a menu at the bottom left of the EQ. Why: user's request.
+- 2027-01-01: Opening the app switches the processing on. Why: user's request.
+- 2027-01-01: Closing the window shows a Windows notification that monoeq is still running in the background. Why: user's request.
