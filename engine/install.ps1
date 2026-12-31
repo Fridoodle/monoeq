@@ -2,6 +2,8 @@
 param(
 	[Parameter(Mandatory, ParameterSetName = 'Install')][ValidatePattern('^\{[0-9a-fA-F-]{36}\}$')][string]$Headset,
 	[Parameter(Mandatory, ParameterSetName = 'Install')][ValidatePattern('^\{[0-9a-fA-F-]{36}\}$')][string]$Mic,
+	# Slot 6 should give the microphone one engine for all apps, slot 5 gives it one per app.
+	[Parameter(ParameterSetName = 'Install')][ValidateSet(5, 6)][int]$MicSlot = 6,
 	[Parameter(ParameterSetName = 'Install')][switch]$Trace,
 	[Parameter(Mandatory, ParameterSetName = 'Restore')][switch]$Restore
 )
@@ -119,7 +121,7 @@ $combined = (Get-Item "HKLM:\$devices\Render\$Headset\Properties").GetValue('{b3
 $headsetSlot = if ($null -ne $combined) { 6 } else { 7 }
 $targets = @(
 	@{ Device = "Render\$Headset"; Slot = $headsetSlot; Class = $postMix }
-	@{ Device = "Capture\$Mic"; Slot = 5; Class = $preMix }
+	@{ Device = "Capture\$Mic"; Slot = $MicSlot; Class = $preMix }
 )
 
 # shortcut: a device with an effect of its own, or without FxProperties, is refused. Extend when a real device needs it.

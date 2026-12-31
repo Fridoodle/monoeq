@@ -20,8 +20,8 @@ public static class EngineCheck
 
     public static bool Attached(Kind kind, string id, Func<string, string, object?> read)
     {
-        // Combined Bluetooth headsets use slot 6 instead of 7.
-        int[] slots = kind == Kind.Mic ? [5] : [7, 6];
+        // Combined Bluetooth headsets use slot 6 instead of 7. The microphone has one engine per app in slot 5.
+        int[] slots = kind == Kind.Mic ? [6, 5] : [7, 6];
         return slots.Any(slot => Same(read(Key(kind, id) + @"\FxProperties", Effects + slot), kind == Kind.Mic ? PreMix : PostMix));
     }
 

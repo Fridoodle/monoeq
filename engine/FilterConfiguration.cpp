@@ -112,12 +112,6 @@ void FilterConfiguration::read(float* input, unsigned frameCount)
 	}
 }
 
-void FilterConfiguration::read(float** input, unsigned frameCount)
-{
-	for (unsigned c = 0; c < realChannelCount; c++)
-		memcpy(allSamples[c], input[c], frameCount * sizeof(float));
-}
-
 void FilterConfiguration::process(unsigned frameCount)
 {
 	for (unsigned c = realChannelCount; c < allChannelCount; c++)
@@ -205,12 +199,6 @@ void FilterConfiguration::write(float* output, unsigned frameCount)
 	default:
 		INTERLEAVE_MACRO(outputChannelCount)
 	}
-}
-
-void FilterConfiguration::write(float** output, unsigned frameCount)
-{
-	for (unsigned i = 0; i < outputChannelCount; i++)
-		memcpy(output[i], allSamples[i], frameCount * sizeof(float));
 }
 #pragma AVRT_CODE_END
 

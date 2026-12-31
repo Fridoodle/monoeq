@@ -6,15 +6,22 @@ GPL-2.0-or-later (`License.txt`). Source: `https://git.code.sf.net/p/equalizerap
 `bbfcc3e5024cbb9d61ba75fc88d78605cc4c9687`. `libHybridConv` is by Christian Borss, LGPL-2.0-or-later.
 FFTW 3.3.10 is downloaded at build time and linked in, GPL-2.0-or-later.
 
+`dsp/` is our own Rust library for the microphone, linked into the same DLL. It uses
+[DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (MIT or Apache-2.0),
+[RNNoise 0.2 "little"](https://github.com/xiph/rnnoise) (BSD-3-Clause) and
+[sonora](https://github.com/dignifiedquire/sonora) (BSD-3-Clause). `fetch.ps1` downloads the pinned sources of the
+first two.
+
 ## Build and test
-Needs the Visual Studio 2022 Build Tools with C++ and CMake. Nothing is installed or registered.
+Needs the Visual Studio 2022 Build Tools with C++ and CMake, Rust 1.91 or later, and Git. Nothing is installed or registered.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File engine\build.ps1
 ```
 
-This builds `build\monoeq-engine.dll` and runs `Benchmark`, which checks filters, config selection, profile
-switching and the DLL offline. The first build takes a few minutes because of FFTW, later ones under one.
+This builds `build\monoeq-engine.dll`, runs the tests of `dsp/`, and runs `Benchmark`, which checks filters, config
+selection, profile switching, the microphone chain and the DLL offline. The first build takes several minutes because of
+FFTW and the noise models.
 
 ## Install and restore
 From an elevated PowerShell. Both restart Windows audio. The ids are the subkey names under
@@ -27,11 +34,16 @@ From an elevated PowerShell. Both restart Windows audio. The ids are the subkey 
 
 Install backs up every device value it changes in `HKLM\SOFTWARE\monoeq\Backup`, copies the DLL to
 `%ProgramFiles%\monoeq`, and sets `DisableProtectedAudioDG=1`. Restore puts all of that back and keeps
-`%ProgramData%\monoeq`. A device that already has an effect attached is refused. `-Trace` turns on the engine log,
+`%ProgramData%\monoeq`. A device that already has an effect attached is refused. `-MicSlot` chooses
+between the mode slot (6, default) and the stream slot (5). `-Trace` turns on the engine log,
 `C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp\monoeq.log`.
 
 ## Commands it understands
-`Device`, `Include`, `Stage`, `Channel`, `Preamp`, `Filter` (without `IIR`) and `GraphicEQ`. Others are ignored.
+`Device`, `Include`, `Stage`, `Channel`, `Preamp`, `Filter` (without `IIR`), `GraphicEQ` and `Mic`. Others are ignored.
+
+`Mic: Noise off|light|full Echo off|on Level off|on` sets the microphone chain, always with all three words. The line
+itself switches the limiter on; noise or echo also switch on a high-pass at 80 Hz. The profile's EQ runs after noise
+reduction and before levelling. With noise or echo on, the microphone becomes mono. A headset ignores the line.
 
 ## Changes from upstream (2026-12-31)
 - Own class ids, registry key (`HKLM\SOFTWARE\monoeq`), log file, names and version resource.
@@ -45,4 +57,5 @@ Install backs up every device value it changes in `HKLM\SOFTWARE\monoeq\Backup`,
 - Filters at or above half the sample rate are moved just below it. Upstream they are unstable, for example on
   Bluetooth hands-free at 16 kHz.
 - The log also shows the process id.
+- The microphone chain, and the headset sound as its echo reference. Unused variants of the process functions are gone.
 - CMake build with the static C++ runtime. `Benchmark` is rewritten as a self-check.

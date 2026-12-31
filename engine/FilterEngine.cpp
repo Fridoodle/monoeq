@@ -37,11 +37,13 @@
 #include <Shlwapi.h>
 #include <windows.h>
 
+#include "dsp/monoeq_dsp.h"
 #include "filters/BiQuadFilterFactory.h"
 #include "filters/ChannelFilterFactory.h"
 #include "filters/DeviceFilterFactory.h"
 #include "filters/GraphicEQFilterFactory.h"
 #include "filters/IncludeFilterFactory.h"
+#include "filters/MicFilterFactory.h"
 #include "filters/PreampFilterFactory.h"
 #include "filters/StageFilterFactory.h"
 #include "helpers/ChannelHelper.h"
@@ -59,6 +61,9 @@ FilterEngine::FilterEngine()
 	postMixInstalled = true;
 	inputChannelCount = 0;
 	lastInputWasSilent = false;
+	mic = NULL;
+	reference = NULL;
+	micSettings = 0;
 	threadHandle = NULL;
 	currentConfig = NULL;
 	nextConfig = NULL;
@@ -74,6 +79,7 @@ FilterEngine::FilterEngine()
 	factories.push_back(new BiQuadFilterFactory());
 	factories.push_back(new PreampFilterFactory());
 	factories.push_back(new GraphicEQFilterFactory());
+	factories.push_back(new MicFilterFactory());
 }
 
 FilterEngine::~FilterEngine()
@@ -92,6 +98,7 @@ FilterEngine::~FilterEngine()
 	}
 
 	cleanupConfigurations();
+	cleanupChain();
 
 	for (vector<IFilterFactory*>::iterator it = factories.begin(); it != factories.end(); it++)
 		delete *it;
@@ -122,6 +129,7 @@ void FilterEngine::initialize(float sampleRate, unsigned inputChannelCount, unsi
 	EnterCriticalSection(&loadSection);
 
 	cleanupConfigurations();
+	cleanupChain();
 
 	this->sampleRate = sampleRate;
 	this->inputChannelCount = inputChannelCount;
@@ -141,6 +149,15 @@ void FilterEngine::initialize(float sampleRate, unsigned inputChannelCount, unsi
 		channelMask = ChannelHelper::getDefaultChannelMask(deviceChannelCount);
 
 	this->channelMask = channelMask;
+
+	if (capture)
+	{
+		mic = monoeq_mic_new((unsigned) sampleRate, realChannelCount, outputChannelCount);
+		if (mic == NULL)
+			LogF(L"No microphone processing at %f Hz with %d channels", sampleRate, realChannelCount);
+	}
+	else if (!preMix || !postMixInstalled)
+		reference = monoeq_reference_new();
 
 	vector<wstring> channelNames = ChannelHelper::getChannelNames(deviceChannelCount, channelMask);
 	TraceF(L"%d channels for this device: %s", deviceChannelCount, StringHelper::join(channelNames, L" ").c_str());
@@ -225,6 +242,7 @@ void FilterEngine::loadConfig(const wstring& customPath)
 	FilterConfiguration* config = new (mem) FilterConfiguration(this, filterInfos, (unsigned) allChannelNames.size());
 
 	filterInfos.clear();
+	monoeq_mic_configure(mic, micSettings);
 
 	double loadTime = timer.stop();
 	TraceF(L"Finished loading configuration after %lf milliseconds", loadTime * 1000.0);
@@ -342,7 +360,7 @@ void FilterEngine::loadConfigFile(const wstring& path)
 }
 
 #pragma AVRT_CODE_BEGIN
-void FilterEngine::process(float* output, float* input, unsigned frameCount)
+void FilterEngine::processFilters(float* output, float* input, unsigned frameCount)
 {
 	if (currentConfig->isEmpty() && nextConfig == NULL)
 	{
@@ -378,43 +396,12 @@ void FilterEngine::process(float* output, float* input, unsigned frameCount)
 	}
 }
 
-void FilterEngine::process(float** output, float** input, unsigned frameCount)
+void FilterEngine::process(float* output, float* input, unsigned frameCount)
 {
-	if (currentConfig->isEmpty() && nextConfig == NULL)
-	{
-		// avoid double copying cost if no processing will happen anyway
-		if (realChannelCount == outputChannelCount)
-		{
-			if (input != output)
-			{
-				for (unsigned c = 0; c < realChannelCount; c++)
-					memcpy(output[c], input[c], frameCount * sizeof(float));
-			}
-
-			return;
-		}
-	}
-
-	currentConfig->read(input, frameCount);
-	currentConfig->process(frameCount);
-
-	if (nextConfig != NULL)
-	{
-		nextConfig->read(input, frameCount);
-		nextConfig->process(frameCount);
-		transitionCounter = currentConfig->doTransition(nextConfig, frameCount, transitionCounter, transitionLength);
-	}
-
-	currentConfig->write(output, frameCount);
-
-	if (nextConfig != NULL && transitionCounter >= transitionLength)
-	{
-		previousConfig = currentConfig;
-		currentConfig = nextConfig;
-		nextConfig = NULL;
-		transitionCounter = 0;
-		ReleaseSemaphore(loadSemaphore, 1, NULL);
-	}
+	monoeq_mic_front(mic, input, frameCount);
+	processFilters(output, input, frameCount);
+	monoeq_mic_back(mic, output, frameCount);
+	monoeq_reference_write(reference, output, frameCount, outputChannelCount, (unsigned) sampleRate);
 }
 #pragma AVRT_CODE_END
 
@@ -491,6 +478,21 @@ void FilterEngine::addFilters(vector<IFilter*> filters)
 		else
 			currentChannelNames = savedChannelNames;
 	}
+}
+
+void FilterEngine::cleanupChain()
+{
+	if (mic != NULL)
+	{
+		uint64_t numbers[3];
+		monoeq_mic_statistics(mic, numbers);
+		TraceF(L"Microphone chain: %llu blocks, %llu late, %llu s of echo reference in this process", numbers[0],
+			numbers[1], numbers[2]);
+	}
+	monoeq_mic_free(mic);
+	mic = NULL;
+	monoeq_reference_free(reference);
+	reference = NULL;
 }
 
 void FilterEngine::cleanupConfigurations()

@@ -84,8 +84,23 @@ public sealed record Band(string Type, double Freq, double Gain, double? Q, doub
     }
 }
 
+public enum Noise { Off, Light, Full }
+
+/// <summary>What the engine does with a microphone besides the EQ. ToString writes it the way the engine reads it.</summary>
+public sealed partial record MicSettings(Noise Noise = Noise.Off, bool Echo = false, bool Level = false)
+{
+    public override string ToString() =>
+        $"Mic: Noise {Noise.ToString().ToLowerInvariant()} Echo {(Echo ? "on" : "off")} Level {(Level ? "on" : "off")}";
+
+    /// <returns>Null when this is not exactly what ToString writes.</returns>
+    public static MicSettings? Parse(string value) => Pattern().Match(value.Trim()) is { Success: true } m
+        ? new(Enum.Parse<Noise>(m.Groups[1].Value, ignoreCase: true), m.Groups[2].Value == "on", m.Groups[3].Value == "on") : null;
+
+    [GeneratedRegex(@"^Noise (off|light|full) Echo (on|off) Level (on|off)\z")] private static partial Regex Pattern();
+}
+
 /// <summary>Reads Equalizer APO, REW, AutoEq and GraphicEQ text. Only lines it fully understands get through.</summary>
-public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<string> Skipped)
+public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<string> Skipped, MicSettings? Mic = null)
 {
     const int MaxLines = 256;
     static readonly string[] Types = ["PK", "PEQ", "Modal", "LP", "HP", "LPQ", "HPQ", "BP", "LS", "HS", "LSC", "HSC", "NO", "AP"];
@@ -93,7 +108,7 @@ public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<strin
     // Commands that change the sound but are not supported. Other text, such as REW headers, is ignored silently.
     static readonly string[] Unsupported = ["Include", "VSTPlugin", "Convolution", "Copy", "Delay", "LoudnessCorrection", "Eval"];
 
-    public override string ToString() => string.Concat(Lines.Select(l => l + "\r\n"));
+    public override string ToString() => string.Concat(Lines.Select(l => l + "\r\n")) + (Mic == null ? "" : Mic + "\r\n");
 
     /// <exception cref="FormatException">Dropping parts of this file would give a different sound, or it is far too long.</exception>
     public static Eq Parse(string text)
@@ -102,6 +117,7 @@ public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<strin
         var skipped = new List<string>();
         int devices = 0, stages = 0;
         bool channelKnown = true;
+        MicSettings? mic = null;
         foreach (string raw in text.Split('\n'))
         {
             string line = raw.Trim();
@@ -114,6 +130,11 @@ public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<strin
                 throw new FormatException("This file has settings for several devices. Import the file of one device.");
 
             EqLine? parsed = null;
+            if (key == "Mic")
+            {
+                if (MicSettings.Parse(value) is { } settings) mic = settings; else skipped.Add(line);
+                continue;
+            }
             if (key.StartsWith("Filter", StringComparison.Ordinal))
             {
                 // Empty and switched-off slots in REW files
@@ -135,7 +156,7 @@ public sealed partial record Eq(IReadOnlyList<EqLine> Lines, IReadOnlyList<strin
             else lines.Add(parsed);
             if (lines.Count > MaxLines) throw new FormatException($"This file has more than {MaxLines} filters.");
         }
-        return new Eq(lines, skipped);
+        return new Eq(lines, skipped, mic);
     }
 
     static Preamp? ParsePreamp(string value) =>

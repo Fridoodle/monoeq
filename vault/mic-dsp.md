@@ -43,7 +43,7 @@ FastEnhancer sizes leave out ONNX Runtime 1.32 (`onnxruntime.dll`, 20.6 MB), whi
 **DeepFilterNet3 (main)**
 - Its `process` function allocates memory on every block, which the real-time rule forbids. Run it on a worker thread with ring buffers, or rework it. A worker adds delay on top of the 30 ms.
 - Loading took 1 to 2.6 s on a busy PC, so load it off the audio thread and pass sound through until it is ready.
-- Single blocks took over 10 ms on a busy PC. Decide what plays when a block is late.
+- Single blocks took over 10 ms on a busy PC. What plays when a block is late: see [[architecture]].
 - Set the thresholds to -15/35/35, see above. Licence: MIT or Apache-2.0.
 
 **RNNoise 0.2 "little" (light)**
@@ -63,6 +63,23 @@ FastEnhancer sizes leave out ONNX Runtime 1.32 (`onnxruntime.dll`, 20.6 MB), whi
 
 ## Order
 High-pass 80 Hz, echo cancelling, noise reduction, optional tone EQ, levelling, limiter. Echo comes before noise reduction because the canceller needs a linear path. Levelling comes last so it does not raise noise.
+
+## Built chain
+Measured offline 2026-12-31 with the tests of `engine/dsp` and `Benchmark`, on generated sounds and one speech sample.
+
+| What | Result |
+|---|---|
+| Delay at 48 kHz | noise light 30 ms, full 40 ms, echo adds 9 ms; echo alone 19 ms |
+| White noise in pauses, -41 dBFS in | light -77, full -120 dBFS |
+| Voice accuracy in that noise, 15 dB in | light 17, full 19 dB |
+| Echo at 60 ms, clocks 100 ppm apart | 38 dB lower; 58 dB through two engine instances on one clock |
+| Voice during echo | accuracy falls from 10 to 6 dB, so the voice changes while the headset plays loudly |
+| Levelling | voices at -46 and -26 dBFS both end near -25 dBFS |
+| Full chain at mic pace, normal priority, two runs on a busy PC | 18 and 52% of one core, 5 and 46 of 1500 blocks late |
+
+- Levelling only raises: a voice that is too loud is held by the limiter, not turned down. It starts at 0 dB instead of the 15 dB default, which made normal voices far too loud at first.
+- RNNoise is built without AVX2, because a CPU without it would crash the audio engine.
+- DeepFilterNet3 only loads in a release build: a debug check in `tract` rejects the model.
 
 ## Known limits
 - Echo cancelling reduces acoustic or electrical bleed into the mic. It does not fix wrong routing, such as Stereo Mix or a virtual mixer sending desktop audio to the mic.

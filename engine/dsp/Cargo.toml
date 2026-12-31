@@ -1,0 +1,24 @@
+# The microphone chain, linked into monoeq-engine.dll. Built by engine\CMakeLists.txt.
+[package]
+name = "monoeq-dsp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Newer tract versions do not compile with this libDF, so Cargo.lock keeps them back.
+deep_filter = { path = "../../bench/third_party/deepfilternet/libDF", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
+sonora = "=0.3.0"
+sonora-common-audio = "=0.3.0"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+hound = "3.5"
+
+[workspace]

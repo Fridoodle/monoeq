@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using Monoeq;
 
 // A decimal comma, so that numbers written with the user's culture show up.
@@ -42,7 +43,7 @@ Test("bad and dangerous lines never get through", () =>
     foreach (string line in new[] { "VSTPlugin: Library evil.dll", @"Include: \\host\x.txt", "Convolution: a.wav", "Copy: L=R", "Delay: 5 ms",
         "Filter: ON IIR Order 2 Coefficients 1 0 0 1 0 0", "Filter: ON PK Fc 100 Hz Gain 3 dB", "Filter: ON PK Fc 99999 Hz Gain 3 dB Q 1",
         "Filter: ON PK Fc 100 Hz Gain 3 dB Q -1", "Filter: ON LSC 48 dB Fc 100 Hz Gain 20 dB", "Filter: ON LP Fc 100 Hz Q `x`",
-        "Preamp: 1e9 dB", "GraphicEQ: 0 5; 10 1", "GraphicEQ: 20 1; 30", "GraphicEQ:" })
+        "Preamp: 1e9 dB", "Mic: Noise full", "Mic: Noise full Echo on Level on x", "Mic: Noise 2 Echo on Level on", "Mic: noise full echo on level on", "GraphicEQ: 0 5; 10 1", "GraphicEQ: 20 1; 30", "GraphicEQ:" })
     {
         var eq = Eq.Parse(line);
         if (eq.Lines.Count != 0 || eq.Skipped.Count != 1) throw new Exception(line);
@@ -78,7 +79,7 @@ Test("import, choose, bypass", () =>
     Equal(0, store.Write(devices).Count);
     string config = File.ReadAllText(Path.Combine(root, "config.txt"));
     Equal(true, config.Contains("# Profile: autoeq\r\nPreamp: -10.5 dB\r\nPreamp: -1 dB\r\nFilter: "));
-    Equal(true, config.EndsWith("# Profile: voice\r\nPreamp: 6 dB\r\n"));
+    Equal(true, config.EndsWith("# Profile: voice\r\nPreamp: 6 dB\r\nMic: Noise off Echo off Level off\r\n"));
     Equal(false, config.Contains("VSTPlugin"));
     Equal(true, store.Read().SequenceEqual(devices));
 
@@ -89,6 +90,38 @@ Test("import, choose, bypass", () =>
     Equal(true, store.Read().SequenceEqual(devices));
     Equal(1, store.Write([new(mic, Kind.Mic, @"..\voice")]).Count);
     Equal(false, File.Exists(Path.Combine(root, "config.txt.tmp")));
+});
+Test("microphone settings", () =>
+{
+    var store = new Store(Path.Combine(root, "voice"));
+    var on = new MicSettings(Noise.Full, Echo: true, Level: true);
+    Equal("Mic: Noise full Echo on Level on", on.ToString());
+    foreach (var noise in Enum.GetValues<Noise>()) Equal(new MicSettings(noise, true, false), Eq.Parse(new MicSettings(noise, true, false).ToString()).Mic);
+    Equal("Voice", store.Create(Kind.Mic, "Voice", new Eq([], [], on)));
+    Equal("Voice (2)", store.Create(Kind.Mic, "Voice", new Eq([], [], on)));
+
+    // Changing them keeps whatever else is in the file.
+    string file = Path.Combine(root, "voice", "mic", "Voice.txt");
+    File.WriteAllText(file, "# mine\nMic: Noise light Echo off Level off\nPreamp: 2 dB\n mic: x\n Mic : old\n\n");
+    store.SetMic("Voice", on);
+    Equal("# mine\r\nPreamp: 2 dB\r\n mic: x\r\nMic: Noise full Echo on Level on\r\n", File.ReadAllText(file));
+    Equal("Voice|Voice (2)", string.Join('|', store.Profiles(Kind.Mic)));
+    Throws<FormatException>(() => store.SetMic(@"..\headset\x", on));
+
+    // An import may bring them along, but a headset never gets them.
+    string source = Path.Combine(root, "voice", "source.txt");
+    File.WriteAllText(source, on.ToString());
+    Equal("source", store.Import(Kind.Mic, source).Profile);
+    Throws<FormatException>(() => store.Import(Kind.Headset, source));
+    File.AppendAllText(source, "\nPreamp: -1 dB");
+    store.Import(Kind.Headset, source);
+    File.WriteAllText(Path.Combine(root, "voice", "headset", "source.txt"), "Mic: Noise full Echo on Level on\nPreamp: -1 dB");
+    store.Write([new(headset, Kind.Headset, "source"), new(mic, Kind.Mic, "Voice")]);
+    string config = File.ReadAllText(Path.Combine(root, "voice", "config.txt"));
+    Equal(1, config.Split("\nMic: ").Length - 1);
+    Equal(true, config.EndsWith("Preamp: 2 dB\r\nMic: Noise full Echo on Level on\r\n"));
+    store.Write([new(mic, Kind.Mic, "Voice", Bypass: true)]);
+    Equal(false, File.ReadAllText(Path.Combine(root, "voice", "config.txt")).Contains("\nMic: "));
 });
 Test("a file being read by the engine is waited for", () =>
 {
@@ -157,6 +190,9 @@ Test("popup", () =>
             using var popup = new Monoeq.UI.Popup(store);
             T Find<T>(string name) where T : Control => All(popup).OfType<T>().Single(c => c.AccessibleName == name);
             IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => All(x).Prepend(x));
+            // The last match, which is the one of the microphone. PerformClick does nothing in a window that is not shown.
+            void Click(Func<Button, bool> which) => typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(All(popup).OfType<Button>().Last(which), [EventArgs.Empty]);
             var choice = Find<ComboBox>("Headset profile");
             Equal("autoeq", (string)choice.SelectedItem!);
             Equal("gone", (string)Find<ComboBox>("Microphone profile").SelectedItem!);
@@ -167,6 +203,20 @@ Test("popup", () =>
             Equal(true, store.Read().SequenceEqual(devices));
             choice.SelectedIndex = 0;
             Equal(null, store.Read()[0].Profile);
+            // The microphone settings work without a profile and create one. The headset page does not have them.
+            Find<ComboBox>("Microphone profile").SelectedIndex = 0;
+            Click(b => b.Text == "Details");
+            Find<ComboBox>("Noise").SelectedIndex = 2;
+            Equal("Voice", store.Read()[1].Profile);
+            Find<CheckBox>("Echo").Checked = true;
+            Find<CheckBox>("Level").Checked = true;
+            Find<ComboBox>("Noise").SelectedIndex = 1;
+            Equal(new MicSettings(Noise.Light, true, true), store.Load(Kind.Mic, "Voice").Mic);
+            Equal(1, store.Profiles(Kind.Mic).Count);
+            store.SetMic("Voice", new MicSettings());
+            Click(b => b.AccessibleName == "Back");
+            Click(b => b.Text == "Details");
+            Equal(false, Find<CheckBox>("Echo").Checked);
             // A change that cannot be written must not look as if it was.
             File.WriteAllText(Path.Combine(folder, "config.txt"), "Preamp: -3 dB");
             choice.SelectedItem = "rew";

@@ -7,16 +7,7 @@ fetch() {
   git -C "third_party/$1" checkout -q "$3"
 }
 fetch dpdfnet2 https://github.com/ARareUsername/dpdfnet2-agc2-vst2 e6a87b3d22687f6d707bde8d4b01d20d884c3bd1
-fetch deepfilternet https://github.com/Rikorose/DeepFilterNet 7b14b895fe7fc42cab72b4a4c1e49c982bd6404b
-fetch rnnoise-xiph https://github.com/xiph/rnnoise 70f1d256acd4b34a572f999a05c87bf00b67730d
-if [ ! -f third_party/rnnoise-xiph/src/rnnoise_data_little.c ]; then (
-  cd third_party/rnnoise-xiph
-  hash=$(tr -d '[:space:]' < model_version)
-  curl -fsSo weights.tar.gz "https://media.xiph.org/rnnoise/models/rnnoise_data-$hash.tar.gz"
-  echo "$hash  weights.tar.gz" | sha256sum -c
-  tar xmf weights.tar.gz src
-  rm weights.tar.gz
-) fi
+powershell -NoProfile -ExecutionPolicy Bypass -File ../engine/fetch.ps1
 # get <file> <url> <sha256>
 get() { [ -f "$1" ] || curl -fsSLo "$1" "$2"; echo "$3  $1" | sha256sum -c; }
 mkdir -p third_party/fastenhancer third_party/onnxruntime

@@ -7,7 +7,9 @@
 
 #include <Unknwn.h>
 #include <audioenginebaseapo.h>
+#include <timeapi.h>
 
+#include "dsp/monoeq_dsp.h"
 #include "helpers/LogHelper.h"
 #include "helpers/PrecisionTimer.h"
 #include "helpers/RegistryHelper.h"
@@ -175,6 +177,134 @@ static void checkReload()
 	check(biggestStep < 0.01f, "switching profiles fades without a jump");
 }
 
+static double levelDb(const vector<float>& sound, double from, double to)
+{
+	double sum = 0;
+	size_t first = (size_t) (from * RATE) * 2, last = (size_t) (to * RATE) * 2;
+	for (size_t i = first; i < last; i++)
+		sum += sound[i] * sound[i];
+	return 10 * log10(sum / (last - first) + 1e-12);
+}
+
+// Plays noise on a headset, whose echo reaches the microphone 50 ms later, at real speed as Windows does.
+static vector<float> record(FilterEngine& mic, FilterEngine* headset, double seconds, float noise, float echo,
+	const vector<pair<double, string>>& switches = {})
+{
+	size_t blocks = (size_t) (seconds * 100), next = 0;
+	vector<float> played(blocks * BLOCK + 1), out;
+	for (float& f : played)
+		f = (rand() / (float) RAND_MAX - 0.5f) * 0.4f;
+	timeBeginPeriod(1);
+	PrecisionTimer timer;
+	timer.start();
+	for (size_t b = 0; b < blocks; b++)
+	{
+		if (next < switches.size() && b * 0.01 >= switches[next].first)
+			mic.loadConfig(writeConfig(switches[next++].second));
+		vector<float> block(2 * BLOCK);
+		if (headset != NULL)
+		{
+			for (unsigned i = 0; i < 2 * BLOCK; i++)
+				block[i] = played[b * BLOCK + i / 2];
+			headset->process(block.data(), block.data(), BLOCK);
+		}
+		for (unsigned i = 0; i < BLOCK; i++)
+		{
+			size_t at = b * BLOCK + i;
+			block[2 * i] = block[2 * i + 1]
+				= (at >= 2400 ? echo * played[at - 2400] : 0) + noise * (rand() / (float) RAND_MAX - 0.5f);
+		}
+		mic.process(block.data(), block.data(), BLOCK);
+		out.insert(out.end(), block.begin(), block.end());
+		while (timer.stop() < (b + 1) * 0.01)
+			Sleep(1);
+	}
+	timeEndPeriod(1);
+	return out;
+}
+
+static string mic(const char* settings)
+{
+	return string("Mic: ") + settings + "\n";
+}
+
+static void checkMic()
+{
+	const string off = "Noise off Echo off Level off", light = "Noise light Echo off Level off";
+	check(isUnchanged(impulseResponse(mic(light.c_str()))), "a headset ignores the microphone settings");
+	for (const char* bad : {"", "Noise full", "Noise max Echo on Level on", "Noise full Echo on Level on x"})
+		check(isUnchanged(impulseResponse(mic(bad), true, true)), "incomplete microphone settings are ignored");
+	FilterEngine plain;
+	start(plain, writeConfig(mic(off.c_str()) + "Preamp: -6 dB\n"), true, true);
+	// The first 10 ms of a recording fade in.
+	vector<float> silence(2 * BLOCK);
+	plain.process(silence.data(), silence.data(), BLOCK);
+	auto r = impulseResponse(plain);
+	checkDb(gainDb(r, 1000), -6, 0.05, "the profile's EQ applies between the microphone stages");
+
+	FilterEngine loud;
+	start(loud, writeConfig(mic(off.c_str()) + "Preamp: 30 dB\n"), true, true);
+	auto sound = record(loud, NULL, 0.5, 1.0f, 0);
+	check(*max_element(sound.begin(), sound.end()) <= 1.0f, "the limiter holds what the EQ boosts");
+
+	// Noise is about -29 dB. Bypass and profiles without noise reduction follow, then the same one again.
+	FilterEngine engine;
+	start(engine, writeConfig(mic(light.c_str())), true, true);
+	sound = record(engine, NULL, 5, 0.1f, 0,
+		{{1.5, ""}, {2.5, mic(off.c_str()) + "Preamp: -10 dB\n"}, {3.5, mic(light.c_str())}});
+	check(levelDb(sound, 1, 1.4) < -55, "noise reduction works in the engine");
+	checkDb(levelDb(sound, 2, 2.4), -30.8, 0.5, "bypass gives back the plain sound");
+	checkDb(levelDb(sound, 3, 3.4), -40.8, 0.5, "another profile has its own EQ");
+	check(levelDb(sound, 4.5, 5) < -55, "noise reduction comes back with its profile");
+
+	FilterEngine headset, listening;
+	start(headset, writeConfig("Preamp: -3 dB\n", L"monoeq-benchmark-profile.txt"));
+	start(listening, writeConfig(mic("Noise off Echo on Level off")), true, true);
+	sound = record(listening, &headset, 6, 0.0001f, 0.3f);
+	// Without cancelling it would be at -29 dB.
+	printf("      echo after 5 s: %.1f dB\n", levelDb(sound, 5, 6));
+	check(levelDb(sound, 5, 6) < -60, "the echo of the headset instance is removed in the microphone instance");
+}
+
+// The light model needs a fraction of a millisecond, so this mostly shows whether the full one keeps up.
+static void measureMic()
+{
+	uint64_t numbers[3];
+	MonoeqMic* chain = monoeq_mic_new(RATE, 2, 2);
+	monoeq_mic_configure(chain, MONOEQ_NOISE_FULL | MONOEQ_ECHO | MONOEQ_LEVEL | MONOEQ_LIMIT);
+	vector<float> block(2 * BLOCK);
+	double worst = 0, total = 0;
+	const unsigned blocks = 1500;
+	timeBeginPeriod(1);
+	FILETIME ignored, kernel, user, kernel2, user2;
+	PrecisionTimer pace;
+	pace.start();
+	for (unsigned b = 0; b < blocks; b++)
+	{
+		if (b == 500)
+			GetProcessTimes(GetCurrentProcess(), &ignored, &ignored, &kernel, &user);
+		for (float& f : block)
+			f = (rand() / (float) RAND_MAX - 0.5f) * 0.1f;
+		PrecisionTimer timer;
+		timer.start();
+		monoeq_mic_front(chain, block.data(), BLOCK);
+		monoeq_mic_back(chain, block.data(), BLOCK);
+		double t = timer.stop();
+		total += t;
+		worst = max(worst, t);
+		while (pace.stop() < (b + 1) * 0.01)
+			Sleep(1);
+	}
+	GetProcessTimes(GetCurrentProcess(), &ignored, &ignored, &kernel2, &user2);
+	timeEndPeriod(1);
+	monoeq_mic_statistics(chain, numbers);
+	monoeq_mic_free(chain);
+	auto ticks = [](FILETIME t) { return ((uint64_t) t.dwHighDateTime << 32) + t.dwLowDateTime; };
+	double used = (ticks(kernel2) - ticks(kernel) + ticks(user2) - ticks(user)) / 1e7;
+	printf("      full microphone chain: %.1f %% of one core, callback %.3f ms, worst %.3f ms, %llu of %llu blocks late\n",
+		used / 10 * 100, total / blocks * 1000, worst * 1000, numbers[1], numbers[0]);
+}
+
 static void checkDll()
 {
 	// Loaded from the folder of this program, not registered
@@ -256,6 +386,7 @@ int wmain(int argc, wchar_t** argv)
 	checkSelection();
 	checkPassThrough();
 	checkReload();
+	checkMic();
 	checkDll();
 
 	string tenBands = "Preamp: -6 dB\n";
@@ -263,6 +394,7 @@ int wmain(int argc, wchar_t** argv)
 		tenBands += "Filter: ON PK Fc " + to_string(31 << i) + " Hz Gain 3 dB Q 1.41\n";
 	measure("10 bands, stereo", tenBands);
 	measure("graphic EQ, stereo", "GraphicEQ: 20 0; 1000 -10; 20000 5\n");
+	measureMic();
 
 	DeleteFileW(tempFile(L"monoeq-benchmark.txt").c_str());
 	DeleteFileW(tempFile(L"monoeq-benchmark-profile.txt").c_str());

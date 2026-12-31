@@ -29,12 +29,15 @@ file(GLOB COMMON_SOURCES CONFIGURE_DEPENDS
 list(REMOVE_ITEM COMMON_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/helpers/MemoryHelper.cpp)
 
 add_library(common STATIC ${COMMON_SOURCES})
+# The microphone chain, built by build.ps1 before this.
+set(DSP_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/dsp/target/release/monoeq_dsp.lib)
 target_include_directories(common PUBLIC . ${fftw_SOURCE_DIR}/api)
 target_compile_definitions(common PUBLIC UNICODE _UNICODE WIN32)
 file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/" SOURCE_PREFIX)
 # d1trimfile keeps the build PC's folder names out of the log messages in the DLL.
 target_compile_options(common PUBLIC /EHsc /fp:fast "/d1trimfile:${SOURCE_PREFIX}")
-target_link_libraries(common PUBLIC fftw3f shlwapi authz crypt32 version ole32 advapi32 shell32 user32)
+target_link_libraries(common PUBLIC fftw3f shlwapi authz crypt32 version ole32 advapi32 shell32 user32
+  ${DSP_LIBRARY} ntdll userenv ws2_32 bcrypt synchronization)
 # The two FFTW files that put their own path into the DLL.
 set_property(SOURCE ${fftw_SOURCE_DIR}/kernel/alloc.c ${fftw_SOURCE_DIR}/kernel/planner.c
   TARGET_DIRECTORY fftw3f APPEND PROPERTY COMPILE_OPTIONS "/d1trimfile:${SOURCE_PREFIX}")
@@ -50,5 +53,5 @@ target_link_options(monoeq-engine PRIVATE /NODEFAULTLIB:atls.lib)
 
 # Offline test tool, not shipped.
 add_executable(Benchmark helpers/MemoryHelper.cpp Benchmark/Benchmark.cpp)
-target_link_libraries(Benchmark PRIVATE common)
+target_link_libraries(Benchmark PRIVATE common winmm)
 add_dependencies(Benchmark monoeq-engine)

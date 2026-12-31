@@ -33,6 +33,9 @@
 #include "FilterConfiguration.h"
 #include "IFilterFactory.h"
 
+struct MonoeqMic;
+struct MonoeqReference;
+
 #pragma AVRT_VTABLES_BEGIN
 class FilterEngine
 {
@@ -49,7 +52,11 @@ public:
 	void loadConfig(const std::wstring& customPath = L"");
 	void loadConfigFile(const std::wstring& path);
 	void process(float* output, float* input, unsigned frameCount);
-	void process(float** output, float** input, unsigned frameCount);
+	// called by the microphone settings in the configuration, takes effect at the end of loadConfig
+	void setMicSettings(unsigned settings)
+	{
+		micSettings = settings;
+	}
 
 	bool isPreMix() const
 	{
@@ -107,6 +114,8 @@ public:
 private:
 	void addFilters(std::vector<IFilter*> filters);
 	void cleanupConfigurations();
+	void cleanupChain();
+	void processFilters(float* output, float* input, unsigned frameCount);
 	static unsigned long __stdcall notificationThread(void* parameter);
 
 	std::vector<IFilterFactory*> factories;
@@ -148,5 +157,10 @@ private:
 	void* threadHandle;
 	void* shutdownEvent;
 	bool lastInputWasSilent;
+
+	// A microphone has the first, a headset the second. They outlive the configurations.
+	MonoeqMic* mic;
+	MonoeqReference* reference;
+	unsigned micSettings;
 };
 #pragma AVRT_VTABLES_END

@@ -21,12 +21,14 @@ internal sealed class Popup : Form
     readonly Side headset = new(Kind.Headset), mic = new(Kind.Mic);
     readonly Page home = new(), details = new();
     readonly Label homeFeedback = new(), detailsFeedback = new(), title, detailsWarning = new(), curveNote = new();
-    readonly MonoComboBox device = new(), profile = new();
+    readonly MonoComboBox device = new(), profile = new(), noise = new();
+    readonly MonoToggle echo = new(), levelling = new();
     readonly TextBox name = new() { AccessibleName = "Profile name" };
     readonly CurveView curve = new() { AccessibleName = "Equalizer curve" };
     readonly LevelBar level = new() { AccessibleName = "Microphone level" };
     readonly ButtonRow edit;
     readonly Card nameCard;
+    readonly Card[] micCards;
     readonly System.Windows.Forms.Timer ticker = new() { Interval = 50 };
     Side open;
     AudioDevices.Meter? meter;
@@ -69,6 +71,8 @@ internal sealed class Popup : Form
         details.Section("PROFILE");
         StyleCombo(profile); details.Add(new Card("Profile", profile, 230));
         nameCard = details.Add(new Card("Name", new Field(name), 230));
+        StyleCombo(noise); noise.Items.AddRange(["Off", "Light", "Full"]);
+        micCards = [details.Add(new Card("Noise", noise, 230)), details.Add(new Card("Echo", echo)), details.Add(new Card("Level", levelling))];
         details.Add(curve);
         curveNote.ForeColor = Look.Muted; details.Add(curveNote, 6);
         edit = details.Add(new ButtonRow(MakeButton("Rename", RenameProfile), MakeButton("Delete", DeleteProfile)));
@@ -81,6 +85,9 @@ internal sealed class Popup : Form
             Apply(open, open.Device is { } d ? d with { Id = id } : new Device(id, open.Kind, null));
         };
         profile.SelectedIndexChanged += (_, _) => Choose(open, profile);
+        noise.SelectedIndexChanged += (_, _) => ApplyMic();
+        echo.CheckedChanged += (_, _) => ApplyMic();
+        levelling.CheckedChanged += (_, _) => ApplyMic();
         name.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; RenameProfile(); } };
 
         foreach (var label in Labels()) label.UseMnemonic = false;
@@ -147,6 +154,18 @@ internal sealed class Popup : Form
         Fill();
     }
 
+    // These settings are part of the profile. Without one, the first change creates it.
+    void ApplyMic()
+    {
+        if (filling || open.Device is not { } d) return;
+        var settings = new MicSettings((Noise)noise.SelectedIndex, echo.Checked, levelling.Checked);
+        string? created = null;
+        bool saved = Try(() => { if (d.Profile == null) created = store.Create(Kind.Mic, "Voice", new Eq([], [], settings)); else store.SetMic(d.Profile, settings); });
+        if (!saved) { Fill(); return; }
+        Apply(open, created == null ? d : d with { Profile = created });
+        if (created != null && detailsFeedback.Text.Length == 0) { Feedback($"Saved as the new profile {created}."); Place(); }
+    }
+
     bool Try(Action action)
     {
         Feedback("");
@@ -188,6 +207,9 @@ internal sealed class Popup : Form
                 cut > 0 ? $"Turned down by {cut:0.0} dB so that boosts do not distort." : "",
                 Skipped(eq.Skipped),
             }.Where(t => t.Length > 0));
+            var voice = eq?.Mic ?? new MicSettings();
+            noise.SelectedIndex = (int)voice.Noise; echo.Checked = voice.Echo; levelling.Checked = voice.Level;
+            foreach (var card in micCards) { card.Control!.Enabled = open.Device != null; details.SetShown(card, open.Kind == Kind.Mic); }
             foreach (var part in new Control[] { nameCard, curve, edit }) details.SetShown(part, open.Device?.Profile != null);
         }
         finally { filling = false; }
@@ -330,7 +352,7 @@ internal sealed class Popup : Form
         if (details.Visible) ShowHome(); else Close();
         return true;
     }
-    ComboBox? ActiveCombo() => new ComboBox[] { headset.Profile, mic.Profile, device, profile }.FirstOrDefault(c => c.Focused);
+    ComboBox? ActiveCombo() => new ComboBox[] { headset.Profile, mic.Profile, device, profile, noise }.FirstOrDefault(c => c.Focused);
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ClassStyle |= WindowChrome.DropShadow; return p; } }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); WindowChrome.RoundedFrame(Handle); }
     protected override void Dispose(bool disposing)

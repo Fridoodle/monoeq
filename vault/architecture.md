@@ -5,7 +5,7 @@ description: Components, signal chains and config layout. The engine and popup m
 
 ```
 headset:  apps -> monoeq engine: EQ + safe preamp -> reference tap -> headset
-mic:      mic  -> monoeq engine: high-pass -> echo -> noise -> level -> limiter -> apps
+mic:      mic  -> monoeq engine: high-pass -> echo -> noise -> EQ -> level -> limiter -> apps
 popup:    monoeq.exe -> writes config files -> exits when closed
 ```
 
@@ -23,9 +23,20 @@ Built in `engine/`, output `monoeq-engine.dll`. The name `monoeq.dll` stays free
 - **No foreign code:** the config can no longer load DLLs, because VST hosting is gone.
 - **Known limit, from upstream:** `GraphicEQ` allocates memory in the process callback if the very first block is not the announced size (seen with merged Bluetooth devices).
 
+## Mic chain in the engine
+Built in `engine/dsp` (Rust) and called by `FilterEngine`. Chosen during milestone 6, not user decisions.
+- **Two halves:** `front` (high-pass, echo, noise) and `back` (level, limiter) run around the profile's EQ. They belong to the engine instance, not to one loaded configuration, so a profile switch keeps the loaded model and the learned level.
+- **Worker thread:** `front` runs on its own thread at high priority; the callback only copies samples. It has 10 ms per block, which adds 10 ms of delay.
+- **Late blocks:** the callback plays the unprocessed sound with the same delay instead, and hides the jump. The same happens while a model loads and after a panic. Noise is then heard, but the voice never stops.
+- **Loading:** starts with the first sound, on another thread. One loaded DeepFilterNet3 stays in memory for the next recording, until Windows ends `audiodg.exe`. The DLL then stays loaded too.
+- **Rates:** everything from 8 to 384 kHz with whole 10 ms frames is converted to 48 kHz and back. Others, such as 22.05 kHz, pass through; only the engine log says so.
+- **Mono:** with noise or echo on, all channels carry the average of the microphone's channels.
+- **Reference:** the first headset stream that plays claims it; another takes over after about 1 s of silence from the first.
+- **Delay is not reported** to Windows through `GetLatency`.
+
 ## Install and coexistence
 Proven on real devices with `engine/install.ps1` (2026-12-31); restore left no difference in the values it covers. Port this logic to `monoeq.exe --install` and `--uninstall`.
-- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5).
+- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5); `install.ps1` now uses the mode slot (6) by default, which is untested.
 - **Mic effect pack:** Windows 11 can put its own effect pack, such as Voice Clarity, on a microphone. The engine is then never loaded, without any error. The installer therefore also selects "Device Default Effects", stored in the device's `Properties` key, and restores the old choice. Turning enhancements on is not enough.
 - **User can undo it:** choosing another entry under "Audio enhancements" in Windows Settings switches the mic engine off, so the engine check in the popup looks for this.
 - **Not handled yet:** devices that already have a driver effect, and devices without `FxProperties`. Both are refused.
@@ -44,7 +55,7 @@ Built in `src/Monoeq` (`Eq.cs` parses and calculates, `Store.cs` handles files),
 - A `config.txt` without the header line of monoeq is never replaced.
 - A missing or unusable profile passes sound through unchanged; `Store.Write` returns the reason, and the popup shows it.
 - **Import refuses** files with conditions or several `Device:` or `Stage:` lines, because dropping those would change the sound. It lists every other unsupported line, including `Include:`; the popup shows that list.
-- The mic chain gets its own config command for the DSP settings (milestone 6).
+- **Mic settings:** one line, `Mic: Noise off|light|full Echo off|on Level off|on`, in the mic profile. Both the app and the engine accept only this exact form. `Store.Write` adds it to every mic block, because it also switches the limiter on, and removes it from headset profiles.
 
 ## Echo cancelling
 The canceller must know what the headset plays. The engine runs on both devices, so the headset instance can pass its final output to the mic instance through memory in the DLL.

@@ -38,13 +38,20 @@ public sealed partial class Store(string folder)
     public (string Profile, IReadOnlyList<string> Skipped) Import(Kind kind, string file)
     {
         var eq = Eq.Parse(ReadText(file));
-        if (!eq.Lines.Any(l => l is Band or GraphicEq) && (eq.Skipped.Count > 0 || !eq.Lines.Any(l => l is Preamp)))
+        if (kind == Kind.Headset) eq = eq with { Mic = null };
+        if (eq.Mic == null && !eq.Lines.Any(l => l is Band or GraphicEq) && (eq.Skipped.Count > 0 || !eq.Lines.Any(l => l is Preamp)))
             throw new FormatException(eq.Skipped.Count == 0 ? "No equalizer settings found in this file."
                 : "No supported equalizer settings found. Not supported: " + string.Join(" | ", eq.Skipped.Take(3)));
 
-        Directory.CreateDirectory(ProfileFolder(kind));
         string name = Path.GetFileNameWithoutExtension(file).Trim();
-        if (name.Length == 0) name = "Imported";
+        return (Create(kind, name.Length == 0 ? "Imported" : name, eq), eq.Skipped);
+    }
+
+    /// <summary>Writes a new profile. An existing one is never replaced.</summary>
+    /// <returns>The profile name, with a number if the name was taken.</returns>
+    public string Create(Kind kind, string name, Eq eq)
+    {
+        Directory.CreateDirectory(ProfileFolder(kind));
         for (int n = 1; ; n++)
         {
             string profile = n == 1 ? name : $"{name} ({n})";
@@ -52,8 +59,18 @@ public sealed partial class Store(string folder)
             if (File.Exists(path)) continue;
             using var stream = new FileStream(path, FileMode.CreateNew);
             stream.Write(Encoding.UTF8.GetBytes(eq.ToString()));
-            return (profile, eq.Skipped);
+            return profile;
         }
+    }
+
+    /// <summary>Changes the microphone settings in a profile and leaves every other line of it alone.</summary>
+    public void SetMic(string profile, MicSettings settings)
+    {
+        string path = ProfilePath(Kind.Mic, profile), temp = path + ".tmp";
+        var lines = ReadText(path).Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Split(':')[0].Trim() != "Mic").ToList();
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        File.WriteAllText(temp, string.Join("\r\n", [.. lines, settings.ToString(), ""]));
+        File.Move(temp, path, overwrite: true);
     }
 
     /// <summary>Renames a profile. The caller then writes the devices that use it.</summary>
@@ -113,7 +130,8 @@ public sealed partial class Store(string folder)
                 double cut = device.Kind == Kind.Headset ? SafeCut(eq) : 0;
                 if (cut > 0) text.Append(new Preamp(-cut)).Append("\r\n");
                 // Copied in, not included, so a profile edited by hand is checked too and one write changes everything.
-                text.Append(eq);
+                // The microphone always gets its line, because that also switches the limiter on.
+                text.Append(eq with { Mic = device.Kind == Kind.Mic ? eq.Mic ?? new MicSettings() : null });
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
             {
