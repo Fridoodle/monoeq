@@ -20,3 +20,4 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2026-12-31: DeepFilterNet3 is the noise reduction model. Why: user's choice after the blind listen, over DPDFNet2 and three RNNoise versions. Accepted cost: about 25 MB and more CPU than RNNoise.
 - 2026-12-31: FastEnhancer Small (48 kHz) is the noise reduction model. Replaces DeepFilterNet3 from the same day. Why: user's choice after listening; it also has 9 ms less delay.
 - 2026-12-31: Final noise reduction choice: DeepFilterNet3 as the main model and RNNoise 0.2 "little" as the light version, both in the program. Replaces FastEnhancer Small from the same day. Why: user's choice after seeing the CPU figures.
+- 2026-12-31: The fork passes its condition: Spotify plays with the engine attached. Why: tested by the user on their PC.

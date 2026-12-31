@@ -93,8 +93,8 @@ void LogHelper::log(const char* file, int line, const void* caller, bool trace, 
 		SYSTEMTIME ___st;
 		GetLocalTime(&___st);
 		DWORD threadId = GetCurrentThreadId();
-		fwprintf(fp, L"%04d-%02d-%02d %02d:%02d:%02d.%03d %d %08X (%S:%d): ", ___st.wYear, ___st.wMonth, ___st.wDay,
-			___st.wHour, ___st.wMinute, ___st.wSecond, ___st.wMilliseconds, threadId,
+		fwprintf(fp, L"%04d-%02d-%02d %02d:%02d:%02d.%03d %d/%d %08X (%S:%d): ", ___st.wYear, ___st.wMonth, ___st.wDay,
+			___st.wHour, ___st.wMinute, ___st.wSecond, ___st.wMilliseconds, GetCurrentProcessId(), threadId,
 			(DWORD) (unsigned long long) caller, file, line);
 	}
 

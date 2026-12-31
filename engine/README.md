@@ -16,6 +16,20 @@ powershell -ExecutionPolicy Bypass -File engine\build.ps1
 This builds `build\monoeq-engine.dll` and runs `Benchmark`, which checks filters, config selection, profile
 switching and the DLL offline. The first build takes a few minutes because of FFTW, later ones under one.
 
+## Install and restore
+From an elevated PowerShell. Both restart Windows audio. The ids are the subkey names under
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render` and `\Capture`.
+
+```powershell
+.\engine\install.ps1 -Headset '{id}' -Mic '{id}'
+.\engine\install.ps1 -Restore
+```
+
+Install backs up every device value it changes in `HKLM\SOFTWARE\monoeq\Backup`, copies the DLL to
+`%ProgramFiles%\monoeq`, and sets `DisableProtectedAudioDG=1`. Restore puts all of that back and keeps
+`%ProgramData%\monoeq`. A device that already has an effect attached is refused. `-Trace` turns on the engine log,
+`C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp\monoeq.log`.
+
 ## Commands it understands
 `Device`, `Include`, `Stage`, `Channel`, `Preamp`, `Filter` (without `IIR`) and `GraphicEQ`. Others are ignored.
 
@@ -28,4 +42,5 @@ switching and the DLL offline. The first build takes a few minutes because of FF
   pointer.
 - The config watcher stops with a log entry if the folder cannot be watched, instead of reloading repeatedly.
 - `EnableTrace` may be absent and then means off. Fixed a wrong format argument and a mismatched `delete`.
+- The log also shows the process id.
 - CMake build with the static C++ runtime. `Benchmark` is rewritten as a self-check.

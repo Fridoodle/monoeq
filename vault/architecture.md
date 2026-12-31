@@ -23,9 +23,13 @@ Built in `engine/`, output `monoeq-engine.dll`. The name `monoeq.dll` stays free
 - **No foreign code:** the config can no longer load DLLs, because VST hosting is gone.
 - **Known limit, from upstream:** `GraphicEQ` allocates memory in the process callback if the very first block is not the announced size (seen with merged Bluetooth devices).
 
-Install and coexistence, proposed for milestone 3:
-- **Install:** `monoeq.exe --install` registers the DLL, attaches it to the chosen devices, saves the previous values and restarts audio. `--uninstall` restores them.
-- **Own identity:** class ids and registry key are done; the install folder comes with the installer. Never reuse Equalizer APO's.
+## Install and coexistence
+Proven on real devices with `engine/install.ps1` (2026-12-31); restore left no difference in the values it covers. Port this logic to `monoeq.exe --install` and `--uninstall`.
+- **Slots:** headset in the endpoint slot (7), or the mode slot (6) for combined Bluetooth devices, which is untested. Mic in the stream slot (5).
+- **Mic effect pack:** Windows 11 can put its own effect pack, such as Voice Clarity, on a microphone. The engine is then never loaded, without any error. The installer therefore also selects "Device Default Effects", stored in the device's `Properties` key, and restores the old choice. Turning enhancements on is not enough.
+- **User can undo it:** choosing another entry under "Audio enhancements" in Windows Settings switches the mic engine off, so the engine check in the popup must look for this.
+- **Not handled yet:** devices that already have a driver effect, and devices without `FxProperties`. Both are refused.
+- **Start it outside packaged apps:** the elevated script got "access denied" on `HKLM\SOFTWARE` when started from the Claude app's own shell, and worked from a normal terminal. Cause not confirmed.
 - **Coexistence:** a device holds only one such APO per slot. If official Equalizer APO is on a device, say so and ask before replacing it. Both products need `DisableProtectedAudioDG=1`, so uninstall must not remove it while the other is installed.
 - **Hidden:** the app never mentions Equalizer APO. Keep the copyright headers, mark changed files, and ship the licence file with the GPL text and a source link.
 - **Unsigned:** needs `DisableProtectedAudioDG=1`. Accepted, see [[decisions]]. Tell users about the DRM side effect at install.
@@ -38,7 +42,10 @@ Install and coexistence, proposed for milestone 3:
 
 ## Echo cancelling
 The canceller must know what the headset plays. The engine runs on both devices, so the headset instance can pass its final output to the mic instance through memory in the DLL.
-- **Unproven:** needs both instances in the same `audiodg.exe` process. Test this before building on it.
-- Fallback: a worker thread opens a WASAPI loopback stream on the headset. Windows 11 also offers a reference stream to echo cancelling APOs (`IApoAcousticEchoCancellation2`).
+- **Shared process: proven** (2026-12-31). Both instances ran in one `audiodg.exe`, and a test build passed the headset signal to the mic instance through a static ring buffer for 18 s without gaps.
+- **Delay and clock:** headset at 48 kHz and mic at 44.1 kHz on one USB device. After resampling the echo sat at a constant 7.8 ms over 12 s, with no measurable drift. That includes a 40 ms read-ahead in the test, so it is not the real path delay. Separate devices are untested.
+- **Reduction not measured:** the echo was about 70 dB below the headset signal, at the noise floor of the mic, even with an earcup held to it. A simple linear filter removed at most 2 dB. Repeat with AEC3 and louder playback or a mic that audibly picks up the headset.
+- **One mic instance per app:** each recording stream gets its own engine instance in the stream slot. Two recording apps would run DeepFilterNet3 twice. Try the mode slot (6) for the mic before milestone 6. Windows also creates short-lived probe instances that never process audio, so do not load models or claim the reference in the constructor.
+- Fallback, not needed so far: a worker thread opens a WASAPI loopback stream on the headset. Windows 11 also offers a reference stream to echo cancelling APOs (`IApoAcousticEchoCancellation2`).
 - Headset and mic can have different clocks and block sizes. Use a ring buffer and let AEC3 estimate the delay.
 - When nothing plays or no reference arrives, the stage must pass audio through.
