@@ -206,17 +206,17 @@ Test("popup", () =>
             // The microphone settings work without a profile and create one. The headset page does not have them.
             Find<ComboBox>("Microphone profile").SelectedIndex = 0;
             Click(b => b.Text == "Details");
-            Find<ComboBox>("Noise").SelectedIndex = 2;
+            Find<ComboBox>("Remove noise").SelectedIndex = 2;
             Equal("Voice", store.Read()[1].Profile);
-            Find<CheckBox>("Echo").Checked = true;
-            Find<CheckBox>("Level").Checked = true;
-            Find<ComboBox>("Noise").SelectedIndex = 1;
+            Find<CheckBox>("Remove echo").Checked = true;
+            Find<CheckBox>("Keep my volume even").Checked = true;
+            Find<ComboBox>("Remove noise").SelectedIndex = 1;
             Equal(new MicSettings(Noise.Light, true, true), store.Load(Kind.Mic, "Voice").Mic);
             Equal(1, store.Profiles(Kind.Mic).Count);
             store.SetMic("Voice", new MicSettings());
             Click(b => b.AccessibleName == "Back");
             Click(b => b.Text == "Details");
-            Equal(false, Find<CheckBox>("Echo").Checked);
+            Equal(false, Find<CheckBox>("Remove echo").Checked);
             // A change that cannot be written must not look as if it was.
             File.WriteAllText(Path.Combine(folder, "config.txt"), "Preamp: -3 dB");
             choice.SelectedItem = "rew";

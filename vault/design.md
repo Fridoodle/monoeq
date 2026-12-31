@@ -15,7 +15,7 @@ Source: [Fridoodle/monoclip](https://github.com/Fridoodle/monoclip), `main`, GPL
 Built in milestone 5 in `src/Monoeq/UI`, with controls ported from MonoClip. The layout was chosen during the work and is not a user decision.
 - **Home:** for headset and microphone each a profile, a bypass toggle, Details and Import; the microphone also has a level bar. A line below says why the engine is not active or the profile not usable.
 - **Details:** device, profile, name with Rename and Delete, the EQ curve as heard, the preamp and the automatic cut. Delete uses the recycle bin.
-- **Noise, Echo, Level** are on the microphone's details page and stored in its profile. Without a profile, the first change creates one named "Voice".
+- **Remove noise, Remove echo, Keep my volume even** (in the config: Noise, Echo, Level) are on the microphone's details page and stored in its profile. Without a profile, the first change creates one named "Voice".
 - **No delay:** changes are written at once, not after 500 ms as in MonoClip, because the engine reloads within 10 ms.
 - **One headset and one mic.** Choosing another device moves the profile to it.
 - **Engine check:** it reads the registry only (`EngineCheck.cs`). It cannot see whether `audiodg.exe` really loaded the engine.
