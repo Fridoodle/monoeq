@@ -74,10 +74,10 @@ Measured offline 2026-12-31 with the tests of `engine/dsp` and `Benchmark`, on g
 | Voice accuracy in that noise, 15 dB in | light 17, full 19 dB |
 | Echo at 60 ms, clocks 100 ppm apart | 38 dB lower; 58 dB through two engine instances on one clock |
 | Voice during echo | accuracy falls from 10 to 6 dB, so the voice changes while the headset plays loudly |
-| Levelling | voices at -46 and -26 dBFS both end near -25 dBFS |
+| Levelling | voices at -46, -26 and -12 dBFS end at -18.5, -17.4 and -16.5 LUFS |
 | Full chain at mic pace, normal priority, two runs on a busy PC | 18 and 52% of one core, 5 and 46 of 1500 blocks late |
 
-- Levelling only raises: a voice that is too loud is held by the limiter, not turned down. It starts at 0 dB instead of the 15 dB default, which made normal voices far too loud at first.
+- Levelling aims at the usual loudness of a recorded voice, -16 to -19 LUFS. AGC2 alone ended near -25, which the user found very quiet in the live test. AGC2 can only raise, so the sound is first turned down by 14 dB and at the end raised by 8 dB; loud voices then get quieter too. Each recording starts at its own loudness and moves by at most 6 dB per second.
 - RNNoise is built without AVX2, because a CPU without it would crash the audio engine.
 - DeepFilterNet3 only loads in a release build: a debug check in `tract` rejects the model.
 

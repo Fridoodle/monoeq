@@ -311,7 +311,7 @@ fn levelling_and_limiter() {
                 let y = rig.run(&voice, 480);
                 let (first, last) = (db(&y[..48_000 * 2]), db(&y[48_000 * 14..]));
                 println!("voice at {level} dB: first {first:.1}, later {last:.1} dB, peak {:.2}", y.iter().fold(0f32, |m, x| m.max(x.abs())));
-                assert!(y.iter().all(|x| x.abs() <= 1.0) && (-30.0..-10.0).contains(&last));
+                assert!(y.iter().all(|x| x.abs() <= 1.0) && (-20.5..-14.5).contains(&last));
             });
         }
     });

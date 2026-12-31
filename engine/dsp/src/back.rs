@@ -1,12 +1,17 @@
 //! Levelling and limiter, in the callback. A new stage is built outside of it and handed over without a lock.
 
 use crate::{LEVEL, LIMIT, MAX_CHANNELS};
-use sonora::config::{AdaptiveDigital, GainController2, MaxProcessingRate, Pipeline};
+use sonora::config::{AdaptiveDigital, CaptureLevelAdjustment, FixedDigital, GainController2, MaxProcessingRate, Pipeline};
 use sonora::{AudioProcessing, Config, StreamConfig};
 use std::array::from_fn;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicPtr, Ordering::*};
+
+/// The levelling can only raise a voice, so it is first turned down: loud ones then come out lower than they went in.
+const DOWN_DB: f32 = 14.0;
+/// It ends near -25 LUFS, but a normal voice recording has -16 to -19. The limiter holds the peaks of the rest.
+const UP_DB: f32 = 8.0;
 
 pub struct Back {
     apm: AudioProcessing,
@@ -21,12 +26,18 @@ pub struct Back {
 
 impl Back {
     fn new(rate: usize, channels: usize, level: bool) -> Self {
-        // The default start of 15 dB makes a normal voice far too loud for the first seconds of every recording.
-        let adaptive = AdaptiveDigital { initial_gain_db: 0.0, ..Default::default() };
+        // Every recording starts at the loudness it came in with.
+        let adaptive = AdaptiveDigital { initial_gain_db: DOWN_DB - UP_DB, ..Default::default() };
+        let down = CaptureLevelAdjustment { pre_gain_factor: 10f32.powf(-DOWN_DB / 20.0), ..Default::default() };
         let config = Config {
             pipeline: Pipeline { maximum_internal_processing_rate: MaxProcessingRate::Rate48kHz, ..Default::default() },
+            capture_level_adjustment: level.then_some(down),
             // The limiter is part of this and always on.
-            gain_controller2: Some(GainController2 { adaptive_digital: level.then_some(adaptive), ..Default::default() }),
+            gain_controller2: Some(GainController2 {
+                adaptive_digital: level.then_some(adaptive),
+                fixed_digital: FixedDigital { gain_db: if level { UP_DB } else { 0.0 } },
+                ..Default::default()
+            }),
             ..Default::default()
         };
         let stream = StreamConfig::new(rate as u32, channels as u16);
