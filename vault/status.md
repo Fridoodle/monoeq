@@ -3,7 +3,7 @@ description: Current state, milestones and next step.
 ---
 # Status
 
-2026-12-31: the engine fork exists in `engine/`, builds, and passes its offline checks. It has run in Windows audio on one headset and one mic, installed with `engine/install.ps1`. On 2027-01-01 the registry of the test PC no longer had it (no class registration), cause unknown, so check before installing again. `monoeq.exe` with its popup is in `src/Monoeq`. The noise test bench is in `bench/`, see [[mic-dsp]].
+2026-12-31: the engine fork exists in `engine/`, builds, and passes its offline checks. It has run in Windows audio on one headset and one mic, installed with `engine/install.ps1`. On 2027-01-01 it was found fully removed, cause unknown, and was installed again the same day from the current build. While the window recorded with all effects on, `audiodg.exe` used about 78% of one core over 4 s, more than the 46% of the first live test. Check before installing again. `monoeq.exe` with its popup is in `src/Monoeq`. The noise test bench is in `bench/`, see [[mic-dsp]].
 
 Popup rework, 2027-01-01: movable window with tabs, templates and draggable EQ, see [[design]]. Checked on screen at 100 % scaling with a temporary settings folder: dragging a dot and the window, minimizing, losing the focus, second start. Not tried: how the templates sound, dragging a dot on a live device, other scalings.
 
