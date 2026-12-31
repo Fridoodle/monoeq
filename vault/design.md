@@ -9,19 +9,24 @@ Source: [Fridoodle/monoclip](https://github.com/Fridoodle/monoclip), `main`, GPL
 - RGB greys: page 14, card 27, field 40, line 52, text 238, muted 150, off 72. No accent colour.
 - Segoe UI 9, Segoe UI Semibold for headings, Segoe Fluent Icons.
 - Popup 360 px wide, rows 38, radius 6, gap 6, section gap 16, padding 14.
-- Borderless, topmost, rounded, no taskbar button, above the taskbar at the right. Changes apply by themselves. Clicking elsewhere closes it.
+- Borderless, rounded, first shown above the taskbar at the right. Changes apply by themselves. Unlike MonoClip: movable, with an X and a taskbar button, not topmost, and a click elsewhere does not close it.
 
 ## Popup
-Built in milestone 5 in `src/Monoeq/UI`, with controls ported from MonoClip. The layout was chosen during the work and is not a user decision.
-- **Home:** for headset and microphone each a profile, an On switch, Details and Import; the microphone also has a level bar. A line below says why the engine is not active or the profile not usable.
-- **Details:** device, profile, name with Rename and Delete, the EQ curve as heard, the preamp and the automatic cut. Delete uses the recycle bin.
+Built in `src/Monoeq/UI`, with controls ported from MonoClip. Reworked on 2027-01-01 at the user's request; the exact layout was chosen during the work.
+- **First page:** tabs Microphone and Headset, so that the window stays small. Each has the device, the sound, the EQ curve and an On switch; the microphone also has level with Listen beside it, noise, echo and volume. A line under the tabs says why the engine is not active or the profile not usable.
+- **Advanced:** profiles of the open tab: choose, rename, copy, delete, import, and notes on preamp, automatic cut and left-out lines. Delete uses the recycle bin.
+- **Sound:** templates in `Sound.cs`: Studio, Clear, Warm and Flat for the microphone; Flat, More bass, Clear speech and Soft for the headset. Each is three filters (bass shelf, middle bell, treble shelf), which are the three dots. The values were chosen by rule of thumb and nobody has listened to them yet.
+- **Dots:** moving one turns the template into "Custom", which stays in the list until the window closes. Written every 100 ms while dragging. Double-click sets a dot to 0 dB; space and the arrow keys work too. The curve does not include the automatic cut, or it would sink while a dot is pulled up.
+- **Other equalizers** (imported or edited by hand) show as "Imported" without dots. Choosing a template then makes a new profile and leaves the old one alone.
+- **First start:** a microphone that has no saved choice gets the profile "Voice" with full noise reduction, echo, even volume and Studio, and this is written at once. The headset starts flat. Saved choices are never changed.
+- **Position** is not remembered after closing. A second start brings the open window to the front.
 - **On, not Bypass:** in the live test the user had switched Bypass on and heard no effect. The switch is now positive and a line says when a side is off. The code and `config.txt` still say bypass.
-- **Listen** on the home page plays the microphone on the headset, as apps hear it, until it is switched off or the popup closes. With Remove echo on, the voice sounds a little weaker there than for others (2 dB in a test), because its own playback counts as echo.
-- **Remove noise, Remove echo, Even volume** (in the config: Noise, Echo, Level) are on the microphone's details page and stored in its profile. Without a profile, the first change creates one named "Voice".
+- **Listen** plays the microphone on the headset, as apps hear it, until it is switched off or the window closes. With Remove echo on, the voice sounds a little weaker there than for others (2 dB in a test), because its own playback counts as echo.
+- **Remove noise, Remove echo, Even volume** (in the config: Noise, Echo, Level) are stored in the microphone's profile. Without a profile, the first change creates one named "Voice".
 - **No delay:** changes are written at once, not after 500 ms as in MonoClip, because the engine reloads within 10 ms.
 - **One headset and one mic.** Choosing another device moves the profile to it.
 - **Engine check:** it reads the registry only (`EngineCheck.cs`). It cannot see whether `audiodg.exe` really loaded the engine.
-- **Level bar:** a microphone only reports a level while something records it, so the popup records while its home page is open. Not on Bluetooth, where that would switch the headset to call quality.
+- **Level bar:** a microphone only reports a level while something records it, so the popup records while the Microphone tab is on screen and not minimized. Not on Bluetooth, where that would switch the headset to call quality.
 - **Drop-down lists** are menus drawn by `MonoComboBox`, because Windows' own list cannot be rounded and ran out of the popup.
 - **Trap:** setting `ItemHeight` on a combo box before it has a window makes WinForms create that window early. That cost 0.7 s at start.
 

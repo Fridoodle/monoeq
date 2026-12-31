@@ -8,9 +8,18 @@ static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
-        // A popup that is just closing gets time to finish. One that stays, behind a file dialog, keeps the settings to itself.
+        // Only one window: a second start brings the open one to the front. One that is just closing gets time to finish.
         using var mutex = new Mutex(false, @"Local\monoeq.popup");
-        try { if (!mutex.WaitOne(2000)) return; } catch (AbandonedMutexException) { }
+        try
+        {
+            if (!mutex.WaitOne(0))
+            {
+                var window = System.Diagnostics.Process.GetProcessesByName("monoeq").Select(p => p.MainWindowHandle).FirstOrDefault(h => h != IntPtr.Zero);
+                if (window != IntPtr.Zero) { WindowChrome.Restore(window); return; }
+                if (!mutex.WaitOne(2000)) return;
+            }
+        }
+        catch (AbandonedMutexException) { }
         Application.ThreadException += (_, e) => MessageBox.Show(e.Exception.Message, "monoeq", MessageBoxButtons.OK, MessageBoxIcon.Error);
         Application.Run(new Popup(Store.Default));
     }

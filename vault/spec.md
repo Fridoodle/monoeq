@@ -9,7 +9,7 @@ description: User requirements for monoeq (2026-12-31).
 - **Headset:** equalizer.
 - Several profiles for the mic and several for the headset, switched independently.
 - Import common equalizer formats, including Equalizer APO files.
-- Runs from config. The app is never open; a MonoClip-style mini popup appears only to change something.
+- Runs from config. The app need not be open; a MonoClip-style mini window is opened to change something, and stays until it is closed.
 - Minimal, black and white, unobtrusive, very light but effective. Probably no tray icon.
 - Reusing Equalizer APO code is fine where its licence allows it.
 

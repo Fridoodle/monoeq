@@ -23,3 +23,7 @@ description: Append-only log of settled choices, one dated line each, newest las
 - 2026-12-31: The fork passes its condition: Spotify plays with the engine attached. Why: tested by the user on their PC.
 - 2026-12-31: Controls in the popup have plain names that say what they do, not technical ones. Why: user's request.
 - 2027-01-01: The popup can play the microphone on the headset. Why: user's request.
+- 2027-01-01: The window can be moved, has a close button and does not close when the user clicks elsewhere. Replaces the click-elsewhere part of the MonoClip design. Why: user's request; there is no tray icon to get it back from.
+- 2027-01-01: Microphone processing is on by default, with a template that makes cheap headset microphones sound more professional. Why: user's request.
+- 2027-01-01: Basic settings (device, effects, sound) are on the first page; profiles are in an Advanced submenu. Listen sits beside the level. Why: user's request.
+- 2027-01-01: The EQ can be set by dragging three dots, and has three basic templates. Why: user's request.

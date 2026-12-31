@@ -64,12 +64,18 @@ public sealed partial class Store(string folder)
     }
 
     /// <summary>Changes the microphone settings in a profile and leaves every other line of it alone.</summary>
-    public void SetMic(string profile, MicSettings settings)
+    public void SetMic(string profile, MicSettings settings) => Replace(Kind.Mic, profile, l => l.Split(':')[0].Trim() == "Mic", [settings.ToString()]);
+
+    /// <summary>Changes the equalizer in a profile and leaves every other line of it alone.</summary>
+    public void SetBands(Kind kind, string profile, IReadOnlyList<Band> bands) =>
+        Replace(kind, profile, l => Eq.Parse(l).Lines.Count > 0, bands.Select(b => b.ToString()));
+
+    void Replace(Kind kind, string profile, Func<string, bool> old, IEnumerable<string> added)
     {
-        string path = ProfilePath(Kind.Mic, profile), temp = path + ".tmp";
-        var lines = ReadText(path).Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Split(':')[0].Trim() != "Mic").ToList();
+        string path = ProfilePath(kind, profile), temp = path + ".tmp";
+        var lines = ReadText(path).Split('\n').Select(l => l.TrimEnd('\r')).Where(l => !old(l)).ToList();
         while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
-        File.WriteAllText(temp, string.Join("\r\n", [.. lines, settings.ToString(), ""]));
+        File.WriteAllText(temp, string.Join("\r\n", [.. lines, .. added, ""]));
         File.Move(temp, path, overwrite: true);
     }
 

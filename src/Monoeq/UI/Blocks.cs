@@ -72,10 +72,10 @@ internal sealed class Card : Panel
     protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(Look.Behind(this)); Look.Fill(e.Graphics, new RectangleF(0, 0, Width, Height), LogicalToDeviceUnits(Look.Radius), BackColor); }
 }
 
-// Buttons side by side, sharing the width evenly; only the visible ones take part.
-internal sealed class ButtonRow : BlockPanel
+// Buttons or cards side by side, sharing the width evenly; only the visible ones take part.
+internal sealed class Row : BlockPanel
 {
-    public ButtonRow(params Button[] buttons) { BackColor = Look.Page; foreach (var b in buttons) Controls.Add(b); }
+    public Row(params Control[] blocks) { BackColor = Look.Page; foreach (var b in blocks) Controls.Add(b); }
     public override Size GetPreferredSize(Size proposed) => new(proposed.Width, LogicalToDeviceUnits(Look.RowHeight));
     protected override void OnLayout(LayoutEventArgs e)
     {
@@ -117,7 +117,7 @@ internal sealed class Page : BlockPanel
     }
 }
 
-// A page title with an optional round icon button on either side (back on the left, the settings gear on the right).
+// A page title with an optional round icon button on either side (back on the left, close on the right).
 internal sealed class Header : Panel
 {
     readonly Label title; readonly Button? left, right;

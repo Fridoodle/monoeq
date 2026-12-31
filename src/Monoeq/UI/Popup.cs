@@ -1,108 +1,135 @@
 namespace Monoeq.UI;
 
-// The only window: opened from the Start menu, closed by a click elsewhere, which also ends the program. The home page
-// switches profiles, the details page shows one side (headset or microphone). Every change is written at once.
+// The only window: opened from the Start menu, moved by any empty part of it, and closed with its X, which also ends the
+// program. The first page has everything for one side (microphone or headset), Advanced its profiles. Every change is
+// written at once.
 internal sealed class Popup : Form
 {
-    const int LogicalWidth = 360, ScreenMargin = 12, MaxListed = 5;
+    const int LogicalWidth = 360, ScreenMargin = 12, MaxListed = 5, WriteInterval = 100;
+    const string Custom = "Custom", Imported = "Imported";
 
     sealed class Side(Kind kind)
     {
         public readonly Kind Kind = kind;
         public readonly string Title = kind == Kind.Mic ? "Microphone" : "Headset";
-        public readonly MonoComboBox Profile = new();
-        public readonly MonoToggle Active = new();
-        public readonly Label Warning = new();
         public IReadOnlyList<(string Id, string Name)> Connected = [];
         public Device? Device;
+        /// <summary>The dots as the user last set them, so that trying a template does not lose them.</summary>
+        public IReadOnlyList<Band>? Custom;
     }
 
     readonly Store store;
     readonly Side headset = new(Kind.Headset), mic = new(Kind.Mic);
-    readonly Page home = new(), details = new();
-    readonly Label homeFeedback = new(), detailsFeedback = new(), title, detailsWarning = new(), curveNote = new();
-    readonly MonoComboBox device = new(), profile = new(), noise = new();
-    readonly MonoToggle echo = new(), levelling = new(), listen = new() { AccessibleName = "Listen to the microphone" };
+    readonly Page basic = new(), advanced = new();
+    readonly Label basicFeedback = new(), advancedFeedback = new(), title, warning = new(), note = new();
+    readonly MonoComboBox device = new(), profile = new(), noise = new(), sound = new();
+    readonly MonoToggle active = new(), echo = new(), levelling = new(), listen = new() { AccessibleName = "Listen to the microphone" };
     readonly TextBox name = new() { AccessibleName = "Profile name" };
-    readonly CurveView curve = new() { AccessibleName = "Equalizer curve" };
+    readonly CurveView curve = new() { AccessibleName = "Equalizer" };
     readonly LevelBar level = new() { AccessibleName = "Microphone level" };
-    readonly ButtonRow edit;
+    readonly (Side Side, MonoButton Button)[] tabs;
+    readonly Row edit;
     readonly Card nameCard;
-    readonly Card[] micCards;
+    readonly Control[] micBlocks;
     readonly System.Windows.Forms.Timer ticker = new() { Interval = 50 };
     Side open;
     AudioDevices.Meter? meter;
     string? meterFor;
     AudioDevices.Listener? listener;
     (string Mic, string Headset)? listeningTo;
-    bool filling, dialog;
+    long written;
+    bool filling, placed;
 
     public Popup(Store store)
     {
         this.store = store;
-        open = headset;
+        open = mic;
         Text = "monoeq"; BackColor = Look.Page; ForeColor = Look.Text; Font = Look.Body(); AutoScaleMode = AutoScaleMode.Dpi;
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; KeyPreview = true; TopMost = true;
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; KeyPreview = true;
         ClientSize = new Size(LogicalToDeviceUnits(LogicalWidth), LogicalToDeviceUnits(480));
-        Controls.Add(details); Controls.Add(home); details.Visible = false;
+        Controls.Add(advanced); Controls.Add(basic); advanced.Visible = false;
 
-        home.Add(new Header("MONOEQ", 12), 0);
-        foreach (var side in new[] { headset, mic })
-        {
-            home.Section(side.Title.ToUpperInvariant());
-            StyleCombo(side.Profile);
-            side.Profile.AccessibleName = side.Title + " profile";
-            home.Add(new Card("Profile", side.Profile, 200));
-            side.Active.AccessibleName = side.Title + " on";
-            home.Add(new Card("On", side.Active));
-            if (side == mic) { home.Add(new Card("Level", level, 200)); home.Add(new Card("Listen", listen)); }
-            home.Add(new ButtonRow(MakeButton("Details", () => ShowDetails(side)), MakeButton("Import…", () => PickFile(side))));
-            home.Add(side.Warning, 6);
-            side.Profile.SelectedIndexChanged += (_, _) => Choose(side, side.Profile);
-            side.Active.CheckedChanged += (_, _) => { if (!filling && side.Device is { } d) Apply(side, d with { Bypass = !side.Active.Checked }); };
-        }
-        listen.CheckedChanged += (_, _) => UpdateListener();
-        homeFeedback.ForeColor = Look.Muted; home.Add(homeFeedback, 10);
-
-        var back = MakeButton("\uE72B", ShowHome);
-        back.BackColor = Look.Page; back.ForeColor = Look.Muted; back.Font = Look.Icons(11); back.AccessibleName = "Back";
-        var header = new Header("", 11, left: back);
-        title = header.Controls.OfType<Label>().Single();
-        details.Add(header, 0);
-        StyleCombo(device); details.Add(new Card("Device", device, 230));
-        details.Add(detailsWarning, 6);
-        details.Section("PROFILE");
-        StyleCombo(profile); details.Add(new Card("Profile", profile, 230));
-        nameCard = details.Add(new Card("Name", new Field(name), 230));
+        basic.Add(new Header("MONOEQ", 12, right: IconButton("\uE8BB", "Close", Close)), 0);
+        tabs = [.. new[] { mic, headset }.Select(side => (side, MakeButton(side.Title, () => ShowSide(side))))];
+        foreach (var (_, button) in tabs) button.AccessibleRole = AccessibleRole.PageTab;
+        basic.Add(new Row([.. tabs.Select(t => t.Button)]));
+        basic.Add(warning);
+        StyleCombo(device); basic.Add(new Card("Device", device, 250));
         StyleCombo(noise); noise.Items.AddRange(["Off", "Light", "Full"]);
-        micCards = [details.Add(new Card("Remove noise", noise, 200)), details.Add(new Card("Remove echo", echo)), details.Add(new Card("Even volume", levelling))];
-        details.Add(curve);
-        curveNote.ForeColor = Look.Muted; details.Add(curveNote, 6);
-        edit = details.Add(new ButtonRow(MakeButton("Rename", RenameProfile), MakeButton("Delete", DeleteProfile)));
-        details.Add(new ButtonRow(MakeButton("Import…", () => PickFile(open))));
-        detailsFeedback.ForeColor = Look.Muted; details.Add(detailsFeedback, 10);
+        micBlocks =
+        [
+            basic.Add(new Row(new Card("Level", level, 88), new Card("Listen", listen))),
+            basic.Add(new Card("Remove noise", noise, 200)),
+            basic.Add(new Row(new Card("Remove echo", echo), new Card("Even volume", levelling))),
+        ];
+        StyleCombo(sound); basic.Add(new Card("Sound", sound, 200));
+        basic.Add(curve);
+        basic.Add(new Row(MakeButton("Advanced…", ShowAdvanced), new Card("On", active)));
+        basicFeedback.ForeColor = Look.Muted; basic.Add(basicFeedback, 10);
+
+        var header = new Header("", 11, left: IconButton("\uE72B", "Back", ShowBasic), right: IconButton("\uE8BB", "Close", Close));
+        title = header.Controls.OfType<Label>().Single();
+        advanced.Add(header, 0);
+        advanced.Section("PROFILE");
+        StyleCombo(profile); advanced.Add(new Card("Profile", profile, 230));
+        nameCard = advanced.Add(new Card("Name", new Field(name), 230));
+        edit = advanced.Add(new Row(MakeButton("Rename", RenameProfile), MakeButton("Copy", CopyProfile), MakeButton("Delete", DeleteProfile)));
+        advanced.Add(new Row(MakeButton("Import…", PickFile)));
+        note.ForeColor = Look.Muted; advanced.Add(note, 10);
+        advancedFeedback.ForeColor = Look.Muted; advanced.Add(advancedFeedback, 10);
+
         device.SelectedIndexChanged += (_, _) =>
         {
             if (filling || device.SelectedIndex < 0 || device.SelectedIndex >= open.Connected.Count) return;
             string id = open.Connected[device.SelectedIndex].Id;
             Apply(open, open.Device is { } d ? d with { Id = id } : new Device(id, open.Kind, null));
         };
-        profile.SelectedIndexChanged += (_, _) => Choose(open, profile);
+        active.CheckedChanged += (_, _) => { if (!filling && open.Device is { } d) Apply(open, d with { Bypass = !active.Checked }); };
+        // The first entry stands for no profile.
+        profile.SelectedIndexChanged += (_, _) =>
+        {
+            if (filling || open.Device is not { } d) return;
+            open.Custom = null;
+            Apply(open, d with { Profile = profile.SelectedIndex <= 0 ? null : (string)profile.SelectedItem! });
+        };
         noise.SelectedIndexChanged += (_, _) => ApplyMic();
         echo.CheckedChanged += (_, _) => ApplyMic();
         levelling.CheckedChanged += (_, _) => ApplyMic();
+        listen.CheckedChanged += (_, _) => UpdateListener();
+        sound.SelectedIndexChanged += (_, _) =>
+        {
+            if (filling || sound.SelectedItem is not string choice) return;
+            var bands = Sound.Templates(open.Kind).FirstOrDefault(t => t.Name == choice).Bands ?? (choice == Custom ? open.Custom : null);
+            if (bands != null) ApplySound(bands);
+        };
+        curve.Moved += () =>
+        {
+            // Heard while dragging, but not written for every pixel.
+            if (curve.Dragging && Environment.TickCount64 - written < WriteInterval) return;
+            ApplySound(curve.Dots!);
+            written = Environment.TickCount64;
+        };
         name.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; RenameProfile(); } };
 
-        foreach (var label in Labels()) label.UseMnemonic = false;
-        home.HandleCreated += (_, _) => WindowChrome.DarkScrollbars(home.Handle);
-        details.HandleCreated += (_, _) => WindowChrome.DarkScrollbars(details.Handle);
+        foreach (var label in new[] { basicFeedback, advancedFeedback, warning, note }) label.UseMnemonic = false;
+        foreach (var page in new[] { basic, advanced })
+        {
+            page.HandleCreated += (_, _) => WindowChrome.DarkScrollbars(page.Handle);
+            foreach (var part in page.Controls.Cast<Control>().SelectMany(c => c is Header ? c.Controls.Cast<Control>().Prepend(c) : [c]).Where(c => c is Label or Header).Append(page))
+                part.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) WindowChrome.Drag(Handle); };
+        }
         ticker.Tick += (_, _) => { level.Show(meter?.Peak ?? 0); if (listener is { Playing: false }) listen.Checked = false; };
         DpiChanged += (_, _) => BeginInvoke(Place);
         LoadDevices();
         Fill();
     }
 
-    IEnumerable<Label> Labels() => [homeFeedback, detailsFeedback, detailsWarning, curveNote, headset.Warning, mic.Warning];
+    static MonoButton IconButton(string glyph, string name, Action click)
+    {
+        var b = MakeButton(glyph, click);
+        b.BackColor = Look.Page; b.ForeColor = Look.Muted; b.Font = Look.Icons(10); b.AccessibleName = name;
+        return b;
+    }
 
     static MonoButton MakeButton(string text, Action click)
     {
@@ -127,26 +154,33 @@ internal sealed class Popup : Form
         };
     }
 
-    // Before anything was chosen: the device that has the engine, else the one Windows uses. Nothing is written yet.
+    // Before anything was chosen: the device that has the engine, else the one Windows uses. A microphone then starts with
+    // everything on, and a headset with a flat curve.
     void LoadDevices()
     {
         IReadOnlyList<Device> saved = [];
-        Try(() => saved = store.Read());
+        bool readable = Try(() => saved = store.Read()), fresh = false;
         foreach (var side in new[] { headset, mic })
         {
             side.Connected = AudioDevices.List(side.Kind);
             side.Device = saved.FirstOrDefault(d => d.Kind == side.Kind);
-            string? id = side.Device?.Id ?? side.Connected.Select(d => d.Id).FirstOrDefault(d => EngineCheck.Attached(side.Kind, d, EngineCheck.Read))
-                ?? AudioDevices.Default(side.Kind);
-            if (id != null) side.Device ??= new Device(id, side.Kind, null);
+            if (side.Device != null) continue;
+            string? id = side.Connected.Select(d => d.Id).FirstOrDefault(d => EngineCheck.Attached(side.Kind, d, EngineCheck.Read)) ?? AudioDevices.Default(side.Kind);
+            if (id == null) continue;
+            side.Device = new Device(id, side.Kind, null);
+            fresh = true;
         }
+        if (!readable || !fresh || saved.Any(d => d.Kind == Kind.Mic) || mic.Device is not { } m) return;
+        Try(() =>
+        {
+            string first = store.Profiles(Kind.Mic).FirstOrDefault(p => p == NewName(Kind.Mic)) ?? store.Create(Kind.Mic, NewName(Kind.Mic), Sound.NewMic);
+            var next = m with { Profile = first };
+            store.Write(new[] { headset.Device, next }.OfType<Device>());
+            mic.Device = next;
+        });
     }
 
-    void Choose(Side side, ComboBox box)
-    {
-        // The first entry stands for no profile.
-        if (!filling && side.Device is { } d) Apply(side, d with { Profile = box.SelectedIndex <= 0 ? null : (string)box.SelectedItem! });
-    }
+    static string NewName(Kind kind) => kind == Kind.Mic ? "Voice" : "Music";
 
     // The window only shows what was really written: after an error it goes back to the old values.
     void Apply(Side side, Device next)
@@ -157,16 +191,28 @@ internal sealed class Popup : Form
         Fill();
     }
 
+    MicSettings ShownMic => new((Noise)noise.SelectedIndex, echo.Checked, levelling.Checked);
+
+    void ApplyMic() => Change(p => store.SetMic(p, ShownMic), () => new Eq([], [], ShownMic));
+
+    void ApplySound(IReadOnlyList<Band> bands)
+    {
+        Eq Fresh() => new(bands, [], open.Kind == Kind.Mic ? ShownMic : null);
+        // An equalizer that the dots cannot show came from the user's own file. It stays, and a new profile takes over.
+        if (curve.Dots != null || open.Device?.Profile is not { } old) { Change(p => store.SetBands(open.Kind, p, bands), Fresh); return; }
+        Change(null, Fresh);
+        if (open.Device?.Profile is not { } now || now == old || basicFeedback.Text.Length > 0) return;
+        Feedback($"{old} is unchanged. This is the new profile {now}.");
+        Place();
+    }
+
     // These settings are part of the profile. Without one, the first change creates it.
-    void ApplyMic()
+    void Change(Action<string>? change, Func<Eq> fresh)
     {
         if (filling || open.Device is not { } d) return;
-        var settings = new MicSettings((Noise)noise.SelectedIndex, echo.Checked, levelling.Checked);
-        string? created = null;
-        bool saved = Try(() => { if (d.Profile == null) created = store.Create(Kind.Mic, "Voice", new Eq([], [], settings)); else store.SetMic(d.Profile, settings); });
-        if (!saved) { Fill(); return; }
-        Apply(open, created == null ? d : d with { Profile = created });
-        if (created != null && detailsFeedback.Text.Length == 0) { Feedback($"Saved as the new profile {created}."); Place(); }
+        string? target = change == null ? null : d.Profile;
+        if (Try(() => { if (target == null) target = store.Create(open.Kind, NewName(open.Kind), fresh()); else change!(target); })) Apply(open, d with { Profile = target });
+        else Fill();
     }
 
     bool Try(Action action)
@@ -180,31 +226,39 @@ internal sealed class Popup : Form
         }
     }
 
-    void Feedback(string text) => homeFeedback.Text = detailsFeedback.Text = text;
+    void Feedback(string text) => basicFeedback.Text = advancedFeedback.Text = text;
 
     void Fill()
     {
         filling = true;
         try
         {
-            foreach (var side in new[] { headset, mic })
-            {
-                FillProfiles(side.Profile, side);
-                side.Active.Checked = side.Device is { Bypass: false };
-                side.Active.Enabled = side.Device != null;
-                side.Warning.Text = Warning(side, out _);
-            }
+            bool any = open.Device != null;
+            foreach (var (side, button) in tabs) { button.BackColor = side == open ? Look.Text : Look.Card; button.ForeColor = side == open ? Look.Page : Look.Text; }
             title.Text = open.Title;
             var names = open.Connected.Select(d => d.Name).ToList();
-            int selected = open.Connected.ToList().FindIndex(d => d.Id == open.Device?.Id);
-            if (selected < 0 && open.Device != null) { selected = names.Count; names.Add("Not connected"); }
+            int selected = names.Count == 0 ? -1 : open.Connected.ToList().FindIndex(d => d.Id == open.Device?.Id);
+            if (selected < 0 && any) { selected = names.Count; names.Add("Not connected"); }
             FillCombo(device, names, selected);
-            FillProfiles(profile, open);
-            detailsWarning.Text = Warning(open, out var eq);
-            name.Text = open.Device?.Profile ?? "";
+            FillProfiles();
+            warning.Text = Warning(open, out var eq);
+            active.Checked = open.Device is { Bypass: false }; active.Enabled = any;
+
+            // Without a profile the curve is flat. A profile that cannot be read has none.
+            if (eq == null && open.Device is { Profile: null }) eq = new Eq([], []);
+            var dots = eq == null ? null : Sound.Dots(eq);
+            var templates = Sound.Templates(open.Kind);
+            string? current = dots == null ? Imported : templates.FirstOrDefault(t => t.Bands.SequenceEqual(dots)).Name;
+            if (current == null) { current = Custom; open.Custom = dots; }
+            List<string> sounds = [.. templates.Select(t => t.Name)];
+            if (open.Custom != null) sounds.Add(Custom);
+            if (dots == null && any) sounds.Add(Imported);
+            FillCombo(sound, sounds, sounds.IndexOf(current));
+            sound.Enabled = curve.Enabled = any;
+            curve.Show(eq, dots);
+
             double cut = eq != null && open.Kind == Kind.Headset ? Math.Max(0, Store.SafeCut(eq)) : 0;
-            curve.Show(eq, cut);
-            curveNote.Text = eq == null ? "" : string.Join("\n", new[]
+            note.Text = eq == null ? "" : string.Join("\n", new[]
             {
                 string.Join(", ", eq.Lines.OfType<Preamp>().Select(p => $"Preamp {p.Gain:0.##} dB")),
                 cut > 0 ? $"Turned down by {cut:0.0} dB so that boosts do not distort." : "",
@@ -212,24 +266,26 @@ internal sealed class Popup : Form
             }.Where(t => t.Length > 0));
             var voice = eq?.Mic ?? new MicSettings();
             noise.SelectedIndex = (int)voice.Noise; echo.Checked = voice.Echo; levelling.Checked = voice.Level;
-            foreach (var card in micCards) { card.Control!.Enabled = open.Device != null; details.SetShown(card, open.Kind == Kind.Mic); }
-            foreach (var part in new Control[] { nameCard, curve, edit }) details.SetShown(part, open.Device?.Profile != null);
+            noise.Enabled = echo.Enabled = levelling.Enabled = any;
+            foreach (var block in micBlocks) basic.SetShown(block, open.Kind == Kind.Mic);
+            name.Text = open.Device?.Profile ?? "";
+            foreach (var part in new Control[] { nameCard, edit }) advanced.SetShown(part, open.Device?.Profile != null);
         }
         finally { filling = false; }
         listen.Enabled = mic.Device != null && headset.Device != null;
         UpdateListener();
         UpdateMeter();
-        if (Visible) Place();
+        if (Visible && !curve.Dragging) Place(); // the dot must stay under the mouse
     }
 
-    void FillProfiles(MonoComboBox box, Side side)
+    void FillProfiles()
     {
-        var names = store.Profiles(side.Kind).ToList();
+        var names = store.Profiles(open.Kind).ToList();
         // Windows ignores case in file names, so a name written differently in config.txt still works.
-        int selected = side.Device?.Profile is { } current ? names.FindIndex(n => n.Equals(current, StringComparison.OrdinalIgnoreCase)) : -2;
-        if (selected == -1) { selected = names.Count; names.Add(side.Device!.Profile!); }
-        FillCombo(box, ["None", .. names], selected < 0 ? 0 : selected + 1);
-        box.Enabled = side.Device != null;
+        int selected = open.Device?.Profile is { } current ? names.FindIndex(n => n.Equals(current, StringComparison.OrdinalIgnoreCase)) : -2;
+        if (selected == -1) { selected = names.Count; names.Add(open.Device!.Profile!); }
+        FillCombo(profile, ["None", .. names], selected < 0 ? 0 : selected + 1);
+        profile.Enabled = open.Device != null;
     }
 
     static void FillCombo(MonoComboBox box, IReadOnlyList<string> items, int selected)
@@ -256,28 +312,29 @@ internal sealed class Popup : Form
         + string.Join("\n", lines.Take(MaxListed).Select(l => l.Length > 60 ? l[..60] + "…" : l))
         + (lines.Count > MaxListed ? $"\nand {lines.Count - MaxListed} more" : "");
 
-    void PickFile(Side side)
+    void PickFile()
     {
-        string? file = null;
-        // The file dialog takes the focus, but the popup must stay.
-        dialog = true;
-        try
-        {
-            using var picker = new OpenFileDialog { Title = "Import equalizer settings", Filter = "Equalizer files (*.txt)|*.txt|All files (*.*)|*.*" };
-            if (picker.ShowDialog(this) == DialogResult.OK) file = picker.FileName;
-        }
-        finally { dialog = false; }
-        if (file != null) Import(side, file);
+        using var picker = new OpenFileDialog { Title = "Import equalizer settings", Filter = "Equalizer files (*.txt)|*.txt|All files (*.*)|*.*" };
+        if (picker.ShowDialog(this) == DialogResult.OK) Import(picker.FileName);
     }
 
-    void Import(Side side, string file)
+    void Import(string file)
     {
         (string Profile, IReadOnlyList<string> Skipped) result = ("", []);
-        if (!Try(() => result = store.Import(side.Kind, file))) { Place(); return; }
-        if (side.Device is { } d) Apply(side, d with { Profile = result.Profile }); else Fill();
+        if (!Try(() => result = store.Import(open.Kind, file))) { Place(); return; }
+        open.Custom = null;
+        if (open.Device is { } d) Apply(open, d with { Profile = result.Profile }); else Fill();
         // An error from writing the choice matters more.
-        if (homeFeedback.Text.Length == 0) Feedback(string.Join("\n", new[] { $"Imported as {result.Profile}.", Skipped(result.Skipped) }.Where(t => t.Length > 0)));
+        if (advancedFeedback.Text.Length == 0) Feedback(string.Join("\n", new[] { $"Imported as {result.Profile}.", Skipped(result.Skipped) }.Where(t => t.Length > 0)));
         Place();
+    }
+
+    void CopyProfile()
+    {
+        if (open.Device is not { Profile: { } old } d) return;
+        string copy = old;
+        if (Try(() => copy = store.Create(open.Kind, old, store.Load(open.Kind, old)))) Apply(open, d with { Profile = copy });
+        else Place();
     }
 
     void RenameProfile()
@@ -294,36 +351,31 @@ internal sealed class Popup : Form
         // Stop using it first, so that config.txt never names a file that is gone.
         Apply(open, d with { Profile = null });
         if (open.Device?.Profile != null) return;
-        dialog = true;
-        bool deleted;
-        try { deleted = Try(() => store.Delete(open.Kind, old)); } finally { dialog = false; }
+        bool deleted = Try(() => store.Delete(open.Kind, old));
         Fill();
         if (deleted) Feedback($"{old} is in the recycle bin.");
         Place();
     }
 
-    void ShowDetails(Side side)
-    {
-        open = side;
-        Feedback("");
-        details.Visible = true; home.Visible = false;
-        details.AutoScrollPosition = Point.Empty;
-        Fill();
-        device.Focus();
-    }
+    void ShowSide(Side side) { open = side; Feedback(""); Fill(); }
+    void ShowAdvanced() => ShowPage(advanced, basic);
+    void ShowBasic() => ShowPage(basic, advanced);
 
-    void ShowHome()
+    void ShowPage(Page shown, Page hidden)
     {
         Feedback("");
-        home.Visible = true; details.Visible = false;
+        shown.Visible = true; hidden.Visible = false;
+        shown.AutoScrollPosition = Point.Empty;
         Fill();
+        (shown == advanced ? (Control)profile : device).Focus();
     }
 
-    // The meter records from the microphone while the home page is open. Not on Bluetooth, where that would spoil the
+    // The meter records from the microphone while its page is on screen. Not on Bluetooth, where that would spoil the
     // music; there the bar only moves while another app records.
     void UpdateMeter()
     {
-        string? wanted = Visible && !details.Visible && mic.Device is { } d && mic.Connected.Any(c => c.Id == d.Id) ? d.Id : null;
+        bool shown = Visible && WindowState != FormWindowState.Minimized && basic.Visible && open == mic;
+        string? wanted = shown && mic.Device is { } d && mic.Connected.Any(c => c.Id == d.Id) ? d.Id : null;
         if (wanted == meterFor) return;
         meter?.Dispose();
         meter = wanted == null ? null : new AudioDevices.Meter(wanted, record: !EngineCheck.IsBluetooth(Kind.Mic, wanted, EngineCheck.Read));
@@ -331,7 +383,7 @@ internal sealed class Popup : Form
         ticker.Enabled = meter != null || listener != null;
     }
 
-    // Plays the microphone on the headset until it is switched off or the popup closes.
+    // Plays the microphone on the headset until it is switched off or the window closes.
     void UpdateListener()
     {
         (string, string)? wanted = listen.Checked && mic.Device is { } m && headset.Device is { } h ? (m.Id, h.Id) : null;
@@ -347,15 +399,16 @@ internal sealed class Popup : Form
         Place();
     }
 
-    // Above the taskbar at the right, as tall as the open page.
+    // As tall as the open page. First above the taskbar at the right, afterwards wherever the user put it.
     void Place()
     {
-        if (!IsHandleCreated) return;
-        var page = details.Visible ? details : home;
+        if (!IsHandleCreated || WindowState == FormWindowState.Minimized) return;
+        var page = basic.Visible ? basic : advanced;
         page.PerformLayout();
-        var work = Screen.PrimaryScreen!.WorkingArea;
+        var work = placed ? Screen.FromControl(this).WorkingArea : Screen.PrimaryScreen!.WorkingArea;
         int margin = LogicalToDeviceUnits(ScreenMargin), width = LogicalToDeviceUnits(LogicalWidth), height = Math.Min(page.ContentHeight, work.Height - 2 * margin);
-        Bounds = new Rectangle(work.Right - margin - width, work.Bottom - margin - height, width, height);
+        int left = placed ? Left : work.Right - margin - width, top = placed ? Math.Max(work.Top, Math.Min(Top, work.Bottom - height)) : work.Bottom - margin - height;
+        Bounds = new Rectangle(left, top, width, height);
     }
 
     protected override void OnLoad(EventArgs e) { base.OnLoad(e); Place(); }
@@ -363,19 +416,27 @@ internal sealed class Popup : Form
     {
         base.OnShown(e);
         Place();
+        placed = true;
         WindowChrome.TakeForeground(Handle);
         Activate();
         BeginInvoke(UpdateMeter); // opening the microphone takes a moment, so the window is drawn first
     }
-    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!dialog && IsHandleCreated) BeginInvoke(Close); }
+    // The window can stay open for long, so devices may have come or gone.
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (!placed || new[] { headset, mic }.All(s => AudioDevices.List(s.Kind).SequenceEqual(s.Connected))) return;
+        LoadDevices();
+        Fill();
+    }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); if (placed) UpdateMeter(); }
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (keyData != Keys.Escape || ActiveCombo() is { DroppedDown: true }) return base.ProcessCmdKey(ref msg, keyData);
-        if (details.Visible) ShowHome(); else Close();
+        if (keyData != Keys.Escape || new[] { device, profile, noise, sound }.Any(c => c is { Focused: true, DroppedDown: true })) return base.ProcessCmdKey(ref msg, keyData);
+        if (advanced.Visible) ShowBasic(); else Close();
         return true;
     }
-    ComboBox? ActiveCombo() => new ComboBox[] { headset.Profile, mic.Profile, device, profile, noise }.FirstOrDefault(c => c.Focused);
-    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ClassStyle |= WindowChrome.DropShadow; return p; } }
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ClassStyle |= WindowChrome.DropShadow; p.Style |= WindowChrome.MinimizeBox | WindowChrome.SystemMenu; return p; } }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); WindowChrome.RoundedFrame(Handle); }
     protected override void Dispose(bool disposing)
     {

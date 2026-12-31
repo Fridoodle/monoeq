@@ -147,6 +147,27 @@ Test("files of the user are left alone", () =>
     Equal(false, store.Profiles(Kind.Headset).Contains("junk"));
 });
 
+Test("sound templates and dots", () =>
+{
+    foreach (var kind in Enum.GetValues<Kind>())
+    foreach (var (name, bands) in Sound.Templates(kind))
+        if (Sound.Dots(Eq.Parse(new Eq(bands, []).ToString())) is not { } read || !read.SequenceEqual(bands)) throw new Exception(name);
+    Equal(true, Sound.Dots(Eq.Parse(""))!.SequenceEqual(Sound.Flat));
+    string flat = new Eq(Sound.Flat, []).ToString();
+    foreach (string other in new[] { "Preamp: -1 dB\n" + flat, flat + "Include: x.txt", flat.Replace("Gain 0 dB", "Gain 20 dB"), "Filter: ON PK Fc 100 Hz Gain 1 dB Q 1" })
+        Equal(null, Sound.Dots(Eq.Parse(other)));
+    var far = Sound.Move(Sound.Flat, 0, 9999, 99.3);
+    Equal(400.0, far[0].Freq);
+    Equal(12.0, far[0].Gain);
+    Equal(-1.5, Sound.Move(far, 0, 100, -1.6)[0].Gain);
+
+    var store = new Store(Path.Combine(root, "dots"));
+    store.Create(Kind.Mic, "Voice", Sound.NewMic);
+    string file = Path.Combine(root, "dots", "mic", "Voice.txt");
+    File.WriteAllText(file, "# mine\n" + File.ReadAllText(file));
+    store.SetBands(Kind.Mic, "Voice", Sound.Flat);
+    Equal($"# mine\r\n{Sound.NewMic.Mic}\r\n{flat}", File.ReadAllText(file));
+});
 Test("rename", () =>
 {
     var store = new Store(Path.Combine(root, "rename"));
@@ -193,40 +214,79 @@ Test("popup", () =>
             // The last match, which is the one of the microphone. PerformClick does nothing in a window that is not shown.
             void Click(Func<Button, bool> which) => typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .Invoke(All(popup).OfType<Button>().Last(which), [EventArgs.Empty]);
-            var choice = Find<ComboBox>("Headset profile");
-            Equal("autoeq", (string)choice.SelectedItem!);
-            Equal("gone", (string)Find<ComboBox>("Microphone profile").SelectedItem!);
+            void Tab(string name) => Click(b => b.Text == name);
+            var choice = Find<ComboBox>("Profile");
+            var sound = Find<ComboBox>("Sound");
+            Equal("gone", (string)choice.SelectedItem!);
             Equal(true, store.Read().SequenceEqual(devices));
+            Equal(true, Find<CheckBox>("On").Checked);
+            Find<CheckBox>("On").Checked = false;
+            Tab("Headset");
+            Equal("autoeq", (string)choice.SelectedItem!);
             choice.SelectedItem = "rew";
-            Equal(true, Find<CheckBox>("Microphone on").Checked);
-            Find<CheckBox>("Microphone on").Checked = false;
             devices = [devices[0] with { Profile = "rew" }, devices[1] with { Bypass = true }];
             Equal(true, store.Read().SequenceEqual(devices));
+
+            // Someone's own equalizer is never replaced: a template makes a new profile.
+            Equal("Imported", (string)sound.SelectedItem!);
+            string before = store.Load(Kind.Headset, "rew").ToString();
+            sound.SelectedItem = "More bass";
+            Equal("Music", store.Read()[0].Profile);
+            Equal(before, store.Load(Kind.Headset, "rew").ToString());
+            Equal(false, sound.Items.Contains("Imported"));
+
+            // Moving a dot leaves the template, and trying another template does not lose the dots.
+            var curve = Find<Monoeq.UI.CurveView>("Equalizer");
+            void Key(Keys key) => typeof(Control).GetMethod("OnKeyDown", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(curve, [new KeyEventArgs(key)]);
+            Key(Keys.Up); Key(Keys.Space); Key(Keys.Right);
+            Equal("Custom", (string)sound.SelectedItem!);
+            Equal("Filter: ON LSC Fc 100 Hz Gain 6.5 dB Q 0.7\r\nFilter: ON PK Fc 440 Hz Gain -1 dB Q 0.9\r\nFilter: ON HSC Fc 8000 Hz Gain 0 dB Q 0.7\r\n",
+                store.Load(Kind.Headset, "Music").ToString());
+            sound.SelectedItem = "Soft";
+            sound.SelectedItem = "Custom";
+            Equal(6.5, Sound.Dots(store.Load(Kind.Headset, "Music"))![0].Gain);
+            Equal("Music", store.Read()[0].Profile);
+            Click(b => b.Text == "Copy");
+            Equal("Music (2)", store.Read()[0].Profile);
             choice.SelectedIndex = 0;
             Equal(null, store.Read()[0].Profile);
+            Equal("Flat", (string)sound.SelectedItem!);
+
             // Made-up devices cannot be opened.
+            Tab("Microphone");
             Find<CheckBox>("Listen to the microphone").Checked = true;
             Equal(false, Find<CheckBox>("Listen to the microphone").Checked);
             Equal(true, All(popup).Any(c => c.Text.Contains("cannot be played")));
-            // The microphone settings work without a profile and create one. The headset page does not have them.
-            Find<ComboBox>("Microphone profile").SelectedIndex = 0;
-            Click(b => b.Text == "Details");
+            // The microphone settings work without a profile and create one.
+            choice.SelectedIndex = 0;
             Find<ComboBox>("Remove noise").SelectedIndex = 2;
             Equal("Voice", store.Read()[1].Profile);
             Find<CheckBox>("Remove echo").Checked = true;
             Find<CheckBox>("Even volume").Checked = true;
             Find<ComboBox>("Remove noise").SelectedIndex = 1;
+            sound.SelectedItem = "Studio";
             Equal(new MicSettings(Noise.Light, true, true), store.Load(Kind.Mic, "Voice").Mic);
+            Equal(Sound.NewMic.ToString().Split("Mic:")[0], store.Load(Kind.Mic, "Voice").ToString().Split("Mic:")[0]);
             Equal(1, store.Profiles(Kind.Mic).Count);
             store.SetMic("Voice", new MicSettings());
-            Click(b => b.AccessibleName == "Back");
-            Click(b => b.Text == "Details");
+            Tab("Microphone");
             Equal(false, Find<CheckBox>("Remove echo").Checked);
             // A change that cannot be written must not look as if it was.
             File.WriteAllText(Path.Combine(folder, "config.txt"), "Preamp: -3 dB");
-            choice.SelectedItem = "rew";
-            Equal(0, choice.SelectedIndex);
+            choice.SelectedIndex = 0;
+            Equal("Voice", (string)choice.SelectedItem!);
             Equal(true, All(popup).Any(c => c.Text.Contains("was not written by monoeq")));
+
+            // The first start switches everything on. Needs a microphone, whose id only goes to the test folder.
+            if (AudioDevices.Default(Kind.Mic) == null) { Console.WriteLine("skip first start: no microphone"); return; }
+            var empty = new Store(Path.Combine(root, "first"));
+            using (new Monoeq.UI.Popup(empty)) { }
+            Equal("Voice", empty.Read().Single(d => d.Kind == Kind.Mic).Profile);
+            Equal(Sound.NewMic.ToString(), empty.Load(Kind.Mic, "Voice").ToString());
+            // Someone who chose no profile keeps that.
+            empty.Write([new(mic, Kind.Mic, null)]);
+            using (new Monoeq.UI.Popup(empty)) { }
+            Equal(null, empty.Read().Single(d => d.Kind == Kind.Mic).Profile);
         }
         catch (Exception e) { error = e; }
     });
