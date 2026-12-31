@@ -17,7 +17,13 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
+
+#include <algorithm>
 
 #include "BiQuadFilter.h"
 
@@ -69,6 +75,9 @@ vector<wstring> BiQuadFilter::initialize(float sampleRate, unsigned maxFrameCoun
 		else
 			biquadFreq /= centerFreqFactor;
 	}
+
+	// at half the sample rate and above, the filter would be unstable and get louder without end
+	biquadFreq = min(biquadFreq, sampleRate * 0.49);
 
 	for (unsigned i = 0; i < channelCount; i++)
 	{

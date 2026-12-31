@@ -49,11 +49,12 @@ static wstring writeConfig(const string& text, const wchar_t* name = L"monoeq-be
 	return path;
 }
 
-static void start(FilterEngine& engine, const wstring& config, bool capture = false, bool preMix = false)
+static void start(FilterEngine& engine, const wstring& config, bool capture = false, bool preMix = false,
+	unsigned rate = RATE)
 {
 	engine.setPreMix(preMix);
 	engine.setDeviceInfo(capture, true, L"Test Headset", L"Speakers", L"", DEVICE);
-	engine.initialize((float) RATE, 2, 2, 2, 0, BLOCK, config);
+	engine.initialize((float) rate, 2, 2, 2, 0, BLOCK, config);
 }
 
 // Interleaved stereo response to an impulse on both channels
@@ -114,6 +115,16 @@ static void checkFilters()
 	r = impulseResponse("Channel: L\nPreamp: -10 dB\n");
 	checkDb(gainDb(r, 1000, 0), -10, 0.01, "left channel changed");
 	checkDb(gainDb(r, 1000, 1), 0, 0.01, "right channel untouched");
+}
+
+// Bluetooth hands-free runs at 16 kHz, so common filters lie above half the sample rate there.
+static void checkLowSampleRate()
+{
+	FilterEngine engine;
+	start(engine, writeConfig("Filter: ON PK Fc 10000 Hz Gain 6 dB Q 1\nFilter: ON HSC Fc 12000 Hz Gain 6 dB Q 0.7\n"),
+		false, false, 16000);
+	auto r = impulseResponse(engine);
+	check(fabs(r[r.size() - 2]) < 1e-6f, "filters above half the sample rate stay stable");
 }
 
 static void checkSelection()
@@ -225,11 +236,23 @@ static void measure(const char* name, const string& config)
 	printf("      %s: %.3f %% of one core, worst block %.3f ms of 10 ms\n", name, total / 60 * 100, worst * 1000);
 }
 
-int main()
+int wmain(int argc, wchar_t** argv)
 {
 	LogHelper::set(stderr, false, true, false);
 
+	// Prints "frequency left right" in dB for a config file. tests/Monoeq.Tests compares its own curve with this.
+	if (argc == 3 && wcscmp(argv[1], L"--response") == 0)
+	{
+		FilterEngine engine;
+		start(engine, argv[2]);
+		auto r = impulseResponse(engine);
+		for (double freq = 20; freq < 20000; freq *= 1.1)
+			printf("%.6f %.4f %.4f\n", freq, gainDb(r, freq, 0), gainDb(r, freq, 1));
+		return 0;
+	}
+
 	checkFilters();
+	checkLowSampleRate();
 	checkSelection();
 	checkPassThrough();
 	checkReload();

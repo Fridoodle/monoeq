@@ -34,11 +34,17 @@ Proven on real devices with `engine/install.ps1` (2026-12-31); restore left no d
 - **Hidden:** the app never mentions Equalizer APO. Keep the copyright headers, mark changed files, and ship the licence file with the GPL text and a source link.
 - **Unsigned:** needs `DisableProtectedAudioDG=1`. Accepted, see [[decisions]]. Tell users about the DRM side effect at install.
 
-## Config layout (proposed)
-- `%ProgramData%\monoeq\config.txt`: generated, the file name the engine expects; one `Device:` block per device, including the chosen profiles.
-- `%ProgramData%\monoeq\mic\<name>.txt`, `headset\<name>.txt`: one profile each, in Equalizer APO syntax. The files are the storage, so there is no second format.
-- The mic chain gets its own config command for the DSP settings.
-- Write to a temporary file outside the watched folder and move it in, so the watcher never reads half a file.
+## Config layout
+Built in `src/Monoeq` (`Eq.cs` parses and calculates, `Store.cs` handles files), chosen during milestone 4 and not a user decision.
+- `%ProgramData%\monoeq\config.txt`: generated, the file name the engine expects; one `Device:` block per device, by endpoint id. Comments in it hold the kind, the profile name and bypass, so there is no separate settings file.
+- `mic\<name>.txt`, `headset\<name>.txt`: one profile each, in Equalizer APO syntax. The files are the storage, so there is no second format.
+- **Copied, not included:** the checked lines of a profile are copied into `config.txt`. An edit made to a profile by hand is therefore checked too, but is only heard after the next write by monoeq.
+- **Safe preamp:** the headset block starts with a cut that keeps the loudest point of the curve at 0 dB or below, on top of the preamp in the profile. The mic gets none, because it will have a limiter and may need gain.
+- **Temporary file:** it must be in the watched folder. A file moved in from the user's Temp folder keeps its access rights, and the engine, running as LOCAL SERVICE, may not be able to read it. This was not tried. The cost is at most one extra reload.
+- A `config.txt` without the header line of monoeq is never replaced.
+- A missing or unusable profile passes sound through unchanged; `Store.Write` returns the reason, and the popup must show it.
+- **Import refuses** files with conditions or several `Device:` or `Stage:` lines, because dropping those would change the sound. It lists every other unsupported line, including `Include:`; the popup must show that list.
+- The mic chain gets its own config command for the DSP settings (milestone 6).
 
 ## Echo cancelling
 The canceller must know what the headset plays. The engine runs on both devices, so the headset instance can pass its final output to the mic instance through memory in the DLL.

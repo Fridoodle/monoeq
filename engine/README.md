@@ -42,5 +42,7 @@ Install backs up every device value it changes in `HKLM\SOFTWARE\monoeq\Backup`,
   pointer.
 - The config watcher stops with a log entry if the folder cannot be watched, instead of reloading repeatedly.
 - `EnableTrace` may be absent and then means off. Fixed a wrong format argument and a mismatched `delete`.
+- Filters at or above half the sample rate are moved just below it. Upstream they are unstable, for example on
+  Bluetooth hands-free at 16 kHz.
 - The log also shows the process id.
 - CMake build with the static C++ runtime. `Benchmark` is rewritten as a self-check.
