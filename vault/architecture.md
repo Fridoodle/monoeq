@@ -17,12 +17,15 @@ popup:    monoeq.exe -> writes config files -> exits when closed
 
 Decided: unsigned fork, Equalizer APO stays invisible, popup opened from the Start menu, no background process.
 
-## Fork: keep and drop (proposed)
-Goal: as light as possible.
-- **Keep:** `EqualizerAPO/` (the APO), `FilterEngine`, `FilterConfiguration`, `parser`, the filters monoeq writes, `DeviceAPOInfo` logic for registering on a device, `Benchmark` as an offline test tool that is not shipped.
-- **Drop:** Qt editor, Qt device selector, update checker, Voicemeeter client, 32-bit, NSIS setup, loudness correction. Drop VST hosting too once the DSP is linked in, which also closes a way to load foreign DLLs.
+## Fork
+Built in `engine/`, output `monoeq-engine.dll`. The name `monoeq.dll` stays free for the .NET program. What was kept, dropped and fixed: `engine/README.md`.
+- **Smaller than first proposed:** the expression parser went too, because monoeq writes plain filter lines. With it went `Copy`, `Delay`, `Convolution` files and IIR filters, so the importer must report those lines as unsupported. Upstream has them if they are needed later.
+- **No foreign code:** the config can no longer load DLLs, because VST hosting is gone.
+- **Known limit, from upstream:** `GraphicEQ` allocates memory in the process callback if the very first block is not the announced size (seen with merged Bluetooth devices).
+
+Install and coexistence, proposed for milestone 3:
 - **Install:** `monoeq.exe --install` registers the DLL, attaches it to the chosen devices, saves the previous values and restarts audio. `--uninstall` restores them.
-- **Own identity:** new CLSID, registry key and install folder. Never reuse Equalizer APO's.
+- **Own identity:** class ids and registry key are done; the install folder comes with the installer. Never reuse Equalizer APO's.
 - **Coexistence:** a device holds only one such APO per slot. If official Equalizer APO is on a device, say so and ask before replacing it. Both products need `DisableProtectedAudioDG=1`, so uninstall must not remove it while the other is installed.
 - **Hidden:** the app never mentions Equalizer APO. Keep the copyright headers, mark changed files, and ship the licence file with the GPL text and a source link.
 - **Unsigned:** needs `DisableProtectedAudioDG=1`. Accepted, see [[decisions]]. Tell users about the DRM side effect at install.

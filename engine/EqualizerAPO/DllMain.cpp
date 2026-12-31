@@ -17,6 +17,10 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include <string>
@@ -50,7 +54,7 @@ STDAPI DllCanUnloadNow()
 
 STDAPI DllGetClassObject(const CLSID& clsid, const IID& iid, void** ppv)
 {
-	if (clsid != EQUALIZERAPO_POST_MIX_GUID && clsid != EQUALIZERAPO_PRE_MIX_GUID)
+	if (clsid != MONOEQ_POST_MIX_GUID && clsid != MONOEQ_PRE_MIX_GUID)
 		return CLASS_E_CLASSNOTAVAILABLE;
 
 	ClassFactory* factory = new ClassFactory();
@@ -71,25 +75,25 @@ STDAPI DllRegisterServer()
 	HRESULT hr = RegisterAPO(EqualizerAPO::regPostMixProperties);
 	if (FAILED(hr))
 	{
-		UnregisterAPO(EQUALIZERAPO_POST_MIX_GUID);
+		UnregisterAPO(MONOEQ_POST_MIX_GUID);
 		return hr;
 	}
 
 	hr = RegisterAPO(EqualizerAPO::regPreMixProperties);
 	if (FAILED(hr))
 	{
-		UnregisterAPO(EQUALIZERAPO_POST_MIX_GUID);
-		UnregisterAPO(EQUALIZERAPO_PRE_MIX_GUID);
+		UnregisterAPO(MONOEQ_POST_MIX_GUID);
+		UnregisterAPO(MONOEQ_PRE_MIX_GUID);
 		return hr;
 	}
 
 	try
 	{
-		wstring apoClsidString = RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID);
+		wstring apoClsidString = RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID);
 
 		RegistryHelper::createKey(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString);
 		RegistryHelper::writeValue(
-			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString, L"", L"EqualizerAPO Post-Mix Class");
+			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString, L"", L"monoeq Post-Mix Class");
 		RegistryHelper::createKey(
 			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString + L"\\InprocServer32");
 		RegistryHelper::writeValue(
@@ -98,11 +102,11 @@ STDAPI DllRegisterServer()
 			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString + L"\\InprocServer32", L"ThreadingModel",
 			L"Both");
 
-		apoClsidString = RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID);
+		apoClsidString = RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID);
 
 		RegistryHelper::createKey(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString);
 		RegistryHelper::writeValue(
-			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString, L"", L"EqualizerAPO Pre-Mix Class");
+			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString, L"", L"monoeq Pre-Mix Class");
 		RegistryHelper::createKey(
 			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString + L"\\InprocServer32");
 		RegistryHelper::writeValue(
@@ -113,8 +117,8 @@ STDAPI DllRegisterServer()
 	}
 	catch (RegistryException e)
 	{
-		UnregisterAPO(EQUALIZERAPO_POST_MIX_GUID);
-		UnregisterAPO(EQUALIZERAPO_PRE_MIX_GUID);
+		UnregisterAPO(MONOEQ_POST_MIX_GUID);
+		UnregisterAPO(MONOEQ_PRE_MIX_GUID);
 		return E_FAIL;
 	}
 
@@ -125,13 +129,13 @@ STDAPI DllUnregisterServer()
 {
 	try
 	{
-		wstring apoClsidString = RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID);
+		wstring apoClsidString = RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID);
 
 		RegistryHelper::deleteKey(
 			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString + L"\\InprocServer32");
 		RegistryHelper::deleteKey(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString);
 
-		apoClsidString = RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID);
+		apoClsidString = RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID);
 
 		RegistryHelper::deleteKey(
 			L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\" + apoClsidString + L"\\InprocServer32");
@@ -142,8 +146,8 @@ STDAPI DllUnregisterServer()
 		return E_FAIL;
 	}
 
-	HRESULT hr = UnregisterAPO(EQUALIZERAPO_POST_MIX_GUID);
-	UnregisterAPO(EQUALIZERAPO_PRE_MIX_GUID);
+	HRESULT hr = UnregisterAPO(MONOEQ_POST_MIX_GUID);
+	UnregisterAPO(MONOEQ_PRE_MIX_GUID);
 
 	return hr;
 }

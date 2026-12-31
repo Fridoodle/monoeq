@@ -17,6 +17,10 @@
 	51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #pragma once
 
 #include "libHybridConv-0.1.1/libHybridConv_eapo.h"
@@ -26,7 +30,7 @@
 class ConvolutionFilter : public IFilter
 {
 public:
-	ConvolutionFilter(std::wstring filename);
+	ConvolutionFilter();
 	virtual ~ConvolutionFilter();
 	bool getInPlace() override
 	{
@@ -37,7 +41,7 @@ public:
 	void process(float** output, float** input, unsigned frameCount) override;
 
 protected:
-	virtual void initializeFilters(unsigned frameCount);
+	virtual void initializeFilters(unsigned frameCount) = 0;
 	HConvSingle* filters;
 	float sampleRate;
 	unsigned channelCount;
@@ -45,7 +49,6 @@ protected:
 private:
 	void cleanup();
 
-	std::wstring filename;
 	unsigned maxFrameCount;
 	bool beforeFirstProcess;
 };

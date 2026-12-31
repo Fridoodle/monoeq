@@ -17,10 +17,13 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #pragma once
 
 #include <string>
-#include <unordered_set>
 #include <vector>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -29,10 +32,6 @@
 #include "helpers/PrecisionTimer.h"
 #include "FilterConfiguration.h"
 #include "IFilterFactory.h"
-
-namespace mup {
-class ParserX;
-}
 
 #pragma AVRT_VTABLES_BEGIN
 class FilterEngine
@@ -49,7 +48,6 @@ public:
 		const std::wstring& customPath = L"");
 	void loadConfig(const std::wstring& customPath = L"");
 	void loadConfigFile(const std::wstring& path);
-	void watchRegistryKey(const std::wstring& key);
 	void process(float* output, float* input, unsigned frameCount);
 	void process(float** output, float** input, unsigned frameCount);
 
@@ -105,10 +103,6 @@ public:
 	{
 		return maxFrameCount;
 	}
-	mup::ParserX* getParser()
-	{
-		return parser;
-	}
 
 private:
 	void addFilters(std::vector<IFilter*> filters);
@@ -141,7 +135,6 @@ private:
 	std::vector<std::wstring> lastNewChannelNames;
 	std::vector<std::wstring> allChannelNames;
 	bool lastInPlace;
-	mup::ParserX* parser;
 
 	FilterConfiguration* currentConfig;
 	FilterConfiguration* nextConfig;
@@ -154,7 +147,6 @@ private:
 	PrecisionTimer timer;
 	void* threadHandle;
 	void* shutdownEvent;
-	std::unordered_set<std::wstring> watchRegistryKeys;
 	bool lastInputWasSilent;
 };
 #pragma AVRT_VTABLES_END

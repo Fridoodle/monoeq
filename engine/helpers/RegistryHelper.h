@@ -17,6 +17,10 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #pragma once
 
 #include <stdexcept>
@@ -25,13 +29,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-// {EACD2258-FCAC-4FF4-B36D-419E924A6D79}
-const GUID EQUALIZERAPO_PRE_MIX_GUID = {0xeacd2258, 0xfcac, 0x4ff4, {0xb3, 0x6d, 0x41, 0x9e, 0x92, 0x4a, 0x6d, 0x79}};
-// {EC1CC9CE-FAED-4822-828A-82A81A6F018F}
-const GUID EQUALIZERAPO_POST_MIX_GUID = {0xec1cc9ce, 0xfaed, 0x4822, {0x82, 0x8a, 0x82, 0xa8, 0x1a, 0x6f, 0x01, 0x8f}};
+// monoeq's own ids. Never change them back to the upstream ones: both products may be installed.
+// {CF98FB58-6959-422A-91F6-4FD09ED29C65}
+const GUID MONOEQ_PRE_MIX_GUID = {0xcf98fb58, 0x6959, 0x422a, {0x91, 0xf6, 0x4f, 0xd0, 0x9e, 0xd2, 0x9c, 0x65}};
+// {559F8AF8-7DF3-4B6E-8D8B-5D51369582D7}
+const GUID MONOEQ_POST_MIX_GUID = {0x559f8af8, 0x7df3, 0x4b6e, {0x8d, 0x8b, 0x5d, 0x51, 0x36, 0x95, 0x82, 0xd7}};
 
-#define APP_REGPATH L"HKEY_LOCAL_MACHINE\\SOFTWARE\\EqualizerAPO"
-#define USER_REGPATH L"HKEY_CURRENT_USER\\SOFTWARE\\EqualizerAPO"
+#define APP_REGPATH L"HKEY_LOCAL_MACHINE\\SOFTWARE\\monoeq"
 
 class RegistryHelper
 {

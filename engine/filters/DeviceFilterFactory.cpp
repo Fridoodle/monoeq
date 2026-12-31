@@ -17,9 +17,12 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
-#include <mpParser.h>
 #include <regex>
 
 #include "helpers/LogHelper.h"
@@ -37,11 +40,6 @@ static wregex regexGuid(L"\\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
 void DeviceFilterFactory::initialize(FilterEngine* engine)
 {
 	deviceString = engine->getDeviceString();
-
-	mup::ParserX* parser = engine->getParser();
-	parser->DefineConst(L"deviceName", engine->getDeviceName());
-	parser->DefineConst(L"connectionName", engine->getConnectionName());
-	parser->DefineConst(L"deviceGuid", engine->getDeviceGuid());
 }
 #endif
 

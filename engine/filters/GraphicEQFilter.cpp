@@ -17,13 +17,15 @@
 	51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 #define _USE_MATH_DEFINES
 #include <cmath>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
-#include <sndfile.h>
 
 #include "helpers/LogHelper.h"
 #include "helpers/MemoryHelper.h"
@@ -32,7 +34,7 @@
 using namespace std;
 
 GraphicEQFilter::GraphicEQFilter(const std::vector<FilterNode>& nodes, unsigned filterLength)
-	: ConvolutionFilter(L""), nodes(nodes), filterLength(filterLength)
+	: nodes(nodes), filterLength(filterLength)
 {
 }
 
@@ -96,7 +98,7 @@ void GraphicEQFilter::initializeFilters(unsigned frameCount)
 		hcInitSingle(&filters[i], buf, filterLength, frameCount, 1);
 	}
 
-	delete buf;
+	delete[] buf;
 }
 
 // Minimum phase spectrum from coefficients

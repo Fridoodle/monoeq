@@ -17,6 +17,10 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include <cstdarg>
@@ -46,16 +50,17 @@ void LogHelper::log(const char* file, int line, const void* caller, bool trace, 
 		GetTempPathW(sizeof(temp) / sizeof(wchar_t), temp);
 
 		logPath = temp;
-		logPath += L"EqualizerAPO.log";
+		logPath += L"monoeq.log";
 
 		try
 		{
-			if (RegistryHelper::readValue(APP_REGPATH, L"EnableTrace") != L"false")
-				enableTrace = true;
+			// off unless asked for
+			enableTrace = RegistryHelper::valueExists(APP_REGPATH, L"EnableTrace")
+				&& RegistryHelper::readValue(APP_REGPATH, L"EnableTrace") != L"false";
 		}
 		catch (RegistryException e)
 		{
-			LogFStatic(L"%s", e.getMessage());
+			LogFStatic(L"%s", e.getMessage().c_str());
 		}
 	}
 

@@ -17,14 +17,16 @@
 	51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include <cmath>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
 #include <fftw3.h>
-#include <sndfile.h>
 
 #include "helpers/LogHelper.h"
 #include "helpers/MemoryHelper.h"
@@ -32,9 +34,8 @@
 
 using namespace std;
 
-ConvolutionFilter::ConvolutionFilter(wstring filename)
+ConvolutionFilter::ConvolutionFilter()
 {
-	this->filename = filename;
 	filters = NULL;
 }
 
@@ -95,63 +96,5 @@ void ConvolutionFilter::cleanup()
 
 		MemoryHelper::free(filters);
 		filters = NULL;
-	}
-}
-
-void ConvolutionFilter::initializeFilters(unsigned frameCount)
-{
-	SF_INFO info;
-
-	SNDFILE* inFile = sf_wchar_open(filename.c_str(), SFM_READ, &info);
-	if (inFile == NULL)
-	{
-		LogF(L"Error while reading impulse response file: %S", sf_strerror(inFile));
-	}
-	else if (abs(sampleRate - info.samplerate) > 1.0f)
-	{
-		LogF(L"Impulse response sample rate (%d Hz) does not match device sample rate (%f Hz)", info.samplerate,
-			sampleRate);
-	}
-	else
-	{
-		TraceF(L"Convolving using impulse response file %s", filename.c_str());
-		unsigned fileChannelCount = info.channels;
-		unsigned fileFrameCount = (unsigned) info.frames;
-
-		float* interleavedBuf = new float[fileFrameCount * fileChannelCount];
-
-		sf_count_t numRead = 0;
-		while (numRead < fileFrameCount)
-			numRead += sf_readf_float(inFile, interleavedBuf + numRead * fileChannelCount, fileFrameCount - numRead);
-
-		sf_close(inFile);
-		inFile = NULL;
-
-		float** bufs = new float*[fileChannelCount];
-		for (unsigned i = 0; i < fileChannelCount; i++)
-		{
-			float* buf = new float[fileFrameCount];
-			float* p = interleavedBuf + i;
-			for (unsigned j = 0; j < fileFrameCount; j++)
-			{
-				buf[j] = p[j * fileChannelCount];
-			}
-
-			bufs[i] = buf;
-		}
-
-		fftwf_make_planner_thread_safe();
-		filters = (HConvSingle*) MemoryHelper::alloc(sizeof(HConvSingle) * channelCount);
-		for (unsigned i = 0; i < channelCount; i++)
-		{
-			hcInitSingle(&filters[i], bufs[i % fileChannelCount], fileFrameCount, frameCount, 1);
-		}
-
-		for (unsigned i = 0; i < fileChannelCount; i++)
-		{
-			delete[] bufs[i];
-		}
-		delete bufs;
-		delete interleavedBuf;
 	}
 }

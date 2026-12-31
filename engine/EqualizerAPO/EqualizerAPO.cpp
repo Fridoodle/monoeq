@@ -17,6 +17,10 @@
 	51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include <Unknwn.h>
@@ -25,17 +29,16 @@
 
 #include "helpers/LogHelper.h"
 #include "helpers/RegistryHelper.h"
-#include "helpers/StringHelper.h"
 #include "DeviceAPOInfo.h"
 #include "EqualizerAPO.h"
 
 using namespace std;
 
 long EqualizerAPO::instCount = 0;
-const CRegAPOProperties<1> EqualizerAPO::regPostMixProperties(EQUALIZERAPO_POST_MIX_GUID, L"EqualizerAPO",
+const CRegAPOProperties<1> EqualizerAPO::regPostMixProperties(MONOEQ_POST_MIX_GUID, L"monoeq",
 	L"Copyright (C) 2015", 1, 0, __uuidof(IAudioProcessingObject),
 	(APO_FLAG) (APO_FLAG_FRAMESPERSECOND_MUST_MATCH | APO_FLAG_BITSPERSAMPLE_MUST_MATCH | APO_FLAG_INPLACE));
-const CRegAPOProperties<1> EqualizerAPO::regPreMixProperties(EQUALIZERAPO_PRE_MIX_GUID, L"EqualizerAPO",
+const CRegAPOProperties<1> EqualizerAPO::regPreMixProperties(MONOEQ_PRE_MIX_GUID, L"monoeq",
 	L"Copyright (C) 2015", 1, 0, __uuidof(IAudioProcessingObject),
 	(APO_FLAG) (APO_FLAG_FRAMESPERSECOND_MUST_MATCH | APO_FLAG_BITSPERSAMPLE_MUST_MATCH | APO_FLAG_INPLACE));
 
@@ -119,7 +122,7 @@ HRESULT EqualizerAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 	{
 		LogF(L"Could not convert apo guid to guid string");
 	}
-	engine.setPreMix((apoGuid == EQUALIZERAPO_PRE_MIX_GUID) != 0);
+	engine.setPreMix((apoGuid == MONOEQ_PRE_MIX_GUID) != 0);
 
 	PROPVARIANT var;
 	PropVariantInit(&var);
@@ -132,20 +135,6 @@ HRESULT EqualizerAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 	wstring deviceGuid = var.pwszVal;
 	TraceF(L"Endpoint GUID: %s", deviceGuid.c_str());
 
-	wstring deviceTestPipeName;
-	try
-	{
-		if (RegistryHelper::valueExists(APP_REGPATH, L"DeviceTestPipeName"))
-			deviceTestPipeName = RegistryHelper::readValue(APP_REGPATH, L"DeviceTestPipeName");
-	}
-	catch (RegistryException e)
-	{
-		LogF(L"%s", e.getMessage().c_str());
-	}
-
-	if (deviceTestPipeName != L"")
-		sendMessage(deviceTestPipeName, deviceGuid, apoGuid, "Initialize");
-
 	wstring childApoGuid;
 
 	try
@@ -157,7 +146,7 @@ HRESULT EqualizerAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 				apoInfo.getDeviceName(), apoInfo.getConnectionName(), apoInfo.getDeviceGuid(),
 				apoInfo.getDeviceString());
 
-			if (apoGuid == EQUALIZERAPO_PRE_MIX_GUID)
+			if (apoGuid == MONOEQ_PRE_MIX_GUID)
 				childApoGuid = apoInfo.getPreMixChildGuid();
 			else
 				childApoGuid = apoInfo.getPostMixChildGuid();
@@ -217,9 +206,6 @@ HRESULT EqualizerAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 		}
 
 		TraceF(L"Successfully created and initialized child APO");
-
-		if (deviceTestPipeName != L"")
-			sendMessage(deviceTestPipeName, deviceGuid, apoGuid, "ChildAPO");
 	}
 
 	return S_OK;
@@ -421,36 +407,6 @@ void EqualizerAPO::resetChild()
 	{
 		childCfg->Release();
 		childCfg = NULL;
-	}
-}
-
-void EqualizerAPO::sendMessage(
-	std::wstring& deviceTestPipeName, const std::wstring& deviceGuid, GUID apoGuid, const std::string& phase)
-{
-	string message = "{\"deviceGuid\":\"" + StringHelper::toString(deviceGuid, CP_UTF8) + "\", \"stage\":\""
-		+ (apoGuid == EQUALIZERAPO_PRE_MIX_GUID ? "PreMix" : "PostMix") + "\", \"phase\":\"" + phase + "\"}";
-
-	HANDLE pipe = CreateFileW(
-		(L"\\\\.\\pipe\\" + deviceTestPipeName).c_str(), GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-	if (pipe == INVALID_HANDLE_VALUE)
-	{
-		if (WaitNamedPipeW((L"\\\\.\\pipe\\" + deviceTestPipeName).c_str(), 1000))
-			pipe = CreateFileW(
-				(L"\\\\.\\pipe\\" + deviceTestPipeName).c_str(), GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-	}
-	if (pipe != INVALID_HANDLE_VALUE)
-	{
-		DWORD bytesWritten;
-		if (!WriteFile(pipe, message.c_str(), (int) message.length(), &bytesWritten, NULL))
-			LogF(L"Could not write to pipe: %s", StringHelper::getSystemErrorString(GetLastError()).c_str());
-
-		FlushFileBuffers(pipe);
-		CloseHandle(pipe);
-	}
-	else
-	{
-		LogF(L"Could not connect to named pipe: %s", StringHelper::getSystemErrorString(GetLastError()).c_str());
-		deviceTestPipeName = L"";
 	}
 }
 

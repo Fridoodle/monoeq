@@ -17,6 +17,10 @@
 	51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include "DeviceAPOInfo.h"
@@ -29,7 +33,6 @@
 
 #include "helpers/RegistryHelper.h"
 #include "helpers/StringHelper.h"
-#include "VoicemeeterAPOInfo.h"
 
 using namespace std;
 
@@ -79,9 +82,9 @@ static const wchar_t* disableEnhancementsValueName = L"{1da5d803-d492-4edd-8c23-
 static const wchar_t* installVersion = L"2";
 static PROPERTYKEY guidPropertyKey = {{0x1da5d803, 0xd492, 0x4edd, 0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}, 4};
 
-vector<shared_ptr<AbstractAPOInfo>> DeviceAPOInfo::loadAllInfos(bool input)
+vector<shared_ptr<DeviceAPOInfo>> DeviceAPOInfo::loadAllInfos(bool input)
 {
-	vector<shared_ptr<AbstractAPOInfo>> result;
+	vector<shared_ptr<DeviceAPOInfo>> result;
 
 	vector<wstring> deviceGuidStrings = RegistryHelper::enumSubKeys(input ? captureKeyPath : renderKeyPath);
 	wstring defaultDeviceGuid = getDefaultDevice(input);
@@ -96,9 +99,6 @@ vector<shared_ptr<AbstractAPOInfo>> DeviceAPOInfo::loadAllInfos(bool input)
 			result.push_back(move(info));
 		}
 	}
-
-	if (!input)
-		VoicemeeterAPOInfo::prependInfos(result);
 
 	return result;
 }
@@ -159,11 +159,11 @@ bool DeviceAPOInfo::checkAPORegistration(bool fix)
 	bool result = true;
 
 	if (!RegistryHelper::keyExists(
-			apoRegistrationKeyPath L"\\" + RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID))
+			apoRegistrationKeyPath L"\\" + RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID))
 		|| !RegistryHelper::keyExists(
-			apoRegistrationKeyPath L"\\" + RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID))
-		|| !RegistryHelper::keyExists(clsidKeyPath L"\\" + RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID))
-		|| !RegistryHelper::keyExists(clsidKeyPath L"\\" + RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID)))
+			apoRegistrationKeyPath L"\\" + RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID))
+		|| !RegistryHelper::keyExists(clsidKeyPath L"\\" + RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID))
+		|| !RegistryHelper::keyExists(clsidKeyPath L"\\" + RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID)))
 	{
 		result = false;
 
@@ -173,7 +173,7 @@ bool DeviceAPOInfo::checkAPORegistration(bool fix)
 			if (GetModuleFileNameW(NULL, path, MAX_PATH) != 0)
 			{
 				PathRemoveFileSpecW(path);
-				wstring params = wstring(L"/s \"") + path + L"\\EqualizerAPO.dll\"";
+				wstring params = wstring(L"/s \"") + path + L"\\monoeq-engine.dll\"";
 				ShellExecuteW(NULL, L"open", L"regsvr32.exe", params.c_str(), NULL, SW_SHOWNORMAL);
 			}
 		}
@@ -269,8 +269,8 @@ bool DeviceAPOInfo::load(const wstring& deviceGuid, wstring defaultDeviceGuid)
 			if (RegistryHelper::valueExists(keyPath + L"\\FxProperties", allGuidValueNames[i]))
 			{
 				wstring originalApoGuid = RegistryHelper::readValue(keyPath + L"\\FxProperties", allGuidValueNames[i]);
-				if (originalApoGuid == RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID)
-					|| originalApoGuid == RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID))
+				if (originalApoGuid == RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID)
+					|| originalApoGuid == RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID))
 					originalApoGuid = APOGUID_NOVALUE;
 				originalApoGuids[i] = originalApoGuid;
 			}
@@ -293,7 +293,7 @@ bool DeviceAPOInfo::load(const wstring& deviceGuid, wstring defaultDeviceGuid)
 				GUID apoGuid;
 				if (SUCCEEDED(CLSIDFromString(apoGuidString.c_str(), &apoGuid)))
 				{
-					if (apoGuid == EQUALIZERAPO_PRE_MIX_GUID || apoGuid == EQUALIZERAPO_POST_MIX_GUID)
+					if (apoGuid == MONOEQ_PRE_MIX_GUID || apoGuid == MONOEQ_POST_MIX_GUID)
 					{
 						foundAt[i] = true;
 						found = true;
@@ -313,7 +313,7 @@ bool DeviceAPOInfo::load(const wstring& deviceGuid, wstring defaultDeviceGuid)
 					version = RegistryHelper::readValue(childApoPath L"\\" + deviceGuid, versionValueName);
 					if (version != installVersion)
 						throw RegistryException(
-							L"Unsupported version of APO installation detected! Please uninstall newer Equalizer APO before using this version of Device Selector.");
+							L"Unsupported version of APO installation detected! Please uninstall the newer monoeq first.");
 				}
 				else
 				{
@@ -524,7 +524,7 @@ void DeviceAPOInfo::install()
 			RegistryHelper::createKey(keyPath + L"\\FxProperties");
 		}
 
-		RegistryHelper::writeValue(keyPath + L"\\FxProperties", fxTitleValueName, L"Equalizer APO");
+		RegistryHelper::writeValue(keyPath + L"\\FxProperties", fxTitleValueName, L"monoeq");
 
 		for (int i = 0; i < allGuidValueNameCount; i++)
 		{
@@ -579,10 +579,10 @@ void DeviceAPOInfo::install()
 	{
 		if (selectedInstallState.installPreMix)
 			RegistryHelper::writeValue(keyPath + L"\\FxProperties", lfxGuidValueName,
-				RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID));
+				RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID));
 		if (selectedInstallState.installPostMix && !input)
 			RegistryHelper::writeValue(keyPath + L"\\FxProperties", gfxGuidValueName,
-				RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID));
+				RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID));
 		if (RegistryHelper::valueExists(keyPath + L"\\FxProperties", sfxGuidValueName))
 			RegistryHelper::deleteValue(keyPath + L"\\FxProperties", sfxGuidValueName);
 		if (RegistryHelper::valueExists(keyPath + L"\\FxProperties", mfxGuidValueName))
@@ -599,7 +599,7 @@ void DeviceAPOInfo::install()
 		if (selectedInstallState.installPreMix)
 		{
 			RegistryHelper::writeValue(keyPath + L"\\FxProperties", sfxGuidValueName,
-				RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID));
+				RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID));
 			if (!RegistryHelper::valueExists(keyPath + L"\\FxProperties", sfxProcessingModesValueName))
 				RegistryHelper::writeMultiValue(
 					keyPath + L"\\FxProperties", sfxProcessingModesValueName, defaultProcessingModeValue);
@@ -607,7 +607,7 @@ void DeviceAPOInfo::install()
 		if (selectedInstallState.installPostMix && !input)
 		{
 			RegistryHelper::writeValue(keyPath + L"\\FxProperties", mfxGuidValueName,
-				RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID));
+				RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID));
 			if (!RegistryHelper::valueExists(keyPath + L"\\FxProperties", mfxProcessingModesValueName))
 				RegistryHelper::writeMultiValue(
 					keyPath + L"\\FxProperties", mfxProcessingModesValueName, defaultProcessingModeValue);
@@ -623,7 +623,7 @@ void DeviceAPOInfo::install()
 		if (selectedInstallState.installPreMix)
 		{
 			RegistryHelper::writeValue(keyPath + L"\\FxProperties", sfxGuidValueName,
-				RegistryHelper::getGuidString(EQUALIZERAPO_PRE_MIX_GUID));
+				RegistryHelper::getGuidString(MONOEQ_PRE_MIX_GUID));
 			if (!RegistryHelper::valueExists(keyPath + L"\\FxProperties", sfxProcessingModesValueName))
 				RegistryHelper::writeMultiValue(
 					keyPath + L"\\FxProperties", sfxProcessingModesValueName, defaultProcessingModeValue);
@@ -632,7 +632,7 @@ void DeviceAPOInfo::install()
 		if (selectedInstallState.installPostMix && !input)
 		{
 			RegistryHelper::writeValue(keyPath + L"\\FxProperties", efxGuidValueName,
-				RegistryHelper::getGuidString(EQUALIZERAPO_POST_MIX_GUID));
+				RegistryHelper::getGuidString(MONOEQ_POST_MIX_GUID));
 			if (!RegistryHelper::valueExists(keyPath + L"\\FxProperties", efxProcessingModesValueName))
 				RegistryHelper::writeMultiValue(
 					keyPath + L"\\FxProperties", efxProcessingModesValueName, defaultProcessingModeValue);

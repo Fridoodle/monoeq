@@ -17,11 +17,13 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include "StageFilterFactory.h"
-
-#include <mpParser.h>
 
 #include "helpers/LogHelper.h"
 #include "helpers/StringHelper.h"
@@ -34,11 +36,6 @@ void StageFilterFactory::initialize(FilterEngine* engine)
 	preMix = engine->isPreMix();
 	capture = engine->isCapture();
 	postMixInstalled = engine->isPostMixInstalled();
-
-	engine->getParser()->DefineConst(L"stage",
-		engine->isCapture()		 ? L"capture"
-			: engine->isPreMix() ? L"pre-mix"
-								 : L"post-mix");
 }
 
 vector<IFilter*> StageFilterFactory::startOfConfiguration()

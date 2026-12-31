@@ -17,6 +17,10 @@
 	51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #pragma once
 
 #include <audioenginebaseapo.h>
@@ -76,8 +80,6 @@ private:
 	bool allowSilentBufferModification;
 
 	void resetChild();
-	void sendMessage(
-		std::wstring& deviceTestPipeName, const std::wstring& deviceGuid, GUID apoGuid, const std::string& phase);
 
 	IAudioProcessingObject* childAPO;
 	IAudioProcessingObjectRT* childRT;

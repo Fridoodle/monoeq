@@ -17,6 +17,10 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
+/*
+    Modified for monoeq, 2026-12-31. See README.md for the list of changes.
+*/
+
 #include "stdafx.h"
 
 #include "FilterEngine.h"
@@ -30,29 +34,16 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Ks.h>
 #include <KsMedia.h>
-#include <mpPackageCommon.h>
-#include <mpPackageMatrix.h>
-#include <mpPackageNonCmplx.h>
-#include <mpPackageStr.h>
-#include <mpParser.h>
 #include <Shlwapi.h>
 #include <windows.h>
 
 #include "filters/BiQuadFilterFactory.h"
 #include "filters/ChannelFilterFactory.h"
-#include "filters/ConvolutionFilterFactory.h"
-#include "filters/CopyFilterFactory.h"
-#include "filters/DelayFilterFactory.h"
 #include "filters/DeviceFilterFactory.h"
-#include "filters/ExpressionFilterFactory.h"
 #include "filters/GraphicEQFilterFactory.h"
-#include "filters/IfFilterFactory.h"
-#include "filters/IIRFilterFactory.h"
 #include "filters/IncludeFilterFactory.h"
-#include "filters/loudnessCorrection/LoudnessCorrectionFilterFactory.h"
 #include "filters/PreampFilterFactory.h"
 #include "filters/StageFilterFactory.h"
-#include "filters/VSTPluginFilterFactory.h"
 #include "helpers/ChannelHelper.h"
 #include "helpers/LogHelper.h"
 #include "helpers/MemoryHelper.h"
@@ -60,10 +51,8 @@
 #include "helpers/StringHelper.h"
 
 using namespace std;
-using namespace mup;
 
 FilterEngine::FilterEngine()
-	: parser(0)
 {
 	preMix = false;
 	capture = false;
@@ -77,24 +66,14 @@ FilterEngine::FilterEngine()
 	transitionCounter = 0;
 	InitializeCriticalSection(&loadSection);
 	loadSemaphore = CreateSemaphore(NULL, 1, 1, NULL);
-	parser = new ParserX();
-	parser->EnableAutoCreateVar(true);
 
 	factories.push_back(new DeviceFilterFactory());
-	factories.push_back(new IfFilterFactory());
-	factories.push_back(new ExpressionFilterFactory());
 	factories.push_back(new IncludeFilterFactory());
 	factories.push_back(new StageFilterFactory());
 	factories.push_back(new ChannelFilterFactory());
-	factories.push_back(new IIRFilterFactory());
 	factories.push_back(new BiQuadFilterFactory());
 	factories.push_back(new PreampFilterFactory());
-	factories.push_back(new DelayFilterFactory());
-	factories.push_back(new CopyFilterFactory());
-	factories.push_back(new ConvolutionFilterFactory());
 	factories.push_back(new GraphicEQFilterFactory());
-	factories.push_back(new VSTPluginFilterFactory());
-	factories.push_back(new LoudnessCorrectionFilterFactory());
 }
 
 FilterEngine::~FilterEngine()
@@ -117,7 +96,6 @@ FilterEngine::~FilterEngine()
 	for (vector<IFilterFactory*>::iterator it = factories.begin(); it != factories.end(); it++)
 		delete *it;
 
-	delete parser;
 	CloseHandle(loadSemaphore);
 	DeleteCriticalSection(&loadSection);
 }
@@ -167,26 +145,18 @@ void FilterEngine::initialize(float sampleRate, unsigned inputChannelCount, unsi
 	vector<wstring> channelNames = ChannelHelper::getChannelNames(deviceChannelCount, channelMask);
 	TraceF(L"%d channels for this device: %s", deviceChannelCount, StringHelper::join(channelNames, L" ").c_str());
 
-	try
+	configPath = L"";
+	if (customPath.empty())
 	{
-		configPath = RegistryHelper::readValue(APP_REGPATH, L"ConfigPath");
+		try
+		{
+			configPath = RegistryHelper::readValue(APP_REGPATH, L"ConfigPath");
+		}
+		catch (RegistryException e)
+		{
+			LogF(L"Can't read config path because of: %s", e.getMessage().c_str());
+		}
 	}
-	catch (RegistryException e)
-	{
-		LogF(L"Can't read config path because of: %s", e.getMessage().c_str());
-		LeaveCriticalSection(&loadSection);
-		return;
-	}
-
-	parser->ClearConst();
-	parser->ClearFun();
-	parser->ClearInfixOprt();
-	parser->ClearOprt();
-	parser->ClearPostfixOprt();
-	parser->AddPackage(PackageCommon::Instance());
-	parser->AddPackage(PackageNonCmplx::Instance());
-	parser->AddPackage(PackageStr::Instance());
-	parser->AddPackage(PackageMatrix::Instance());
 
 	for (vector<IFilterFactory*>::const_iterator it = factories.cbegin(); it != factories.cend(); it++)
 	{
@@ -194,16 +164,17 @@ void FilterEngine::initialize(float sampleRate, unsigned inputChannelCount, unsi
 		factory->initialize(this);
 	}
 
+	// without a config path this loads an empty configuration, so that process() always has one to use
+	loadConfig(customPath);
+
 	if (configPath != L"")
 	{
-		loadConfig(customPath);
-
-		if (threadHandle == NULL && customPath.empty())
+		if (threadHandle == NULL)
 		{
 			shutdownEvent = CreateEventW(NULL, true, false, NULL);
 			threadHandle = CreateThread(NULL, 0, notificationThread, this, 0, NULL);
-			if (threadHandle == INVALID_HANDLE_VALUE)
-				threadHandle = NULL;
+			if (threadHandle == NULL)
+				CloseHandle(shutdownEvent);
 			else
 				TraceF(L"Successfully created directory change notification thread %d for %s and its subtree",
 					GetThreadId(threadHandle), configPath.c_str());
@@ -228,8 +199,6 @@ void FilterEngine::loadConfig(const wstring& customPath)
 	currentChannelNames = allChannelNames;
 	lastChannelNames.clear();
 	lastNewChannelNames.clear();
-	watchRegistryKeys.clear();
-	parser->ClearVar();
 
 	for (vector<IFilterFactory*>::const_iterator it = factories.cbegin(); it != factories.cend(); it++)
 	{
@@ -239,10 +208,10 @@ void FilterEngine::loadConfig(const wstring& customPath)
 			addFilters(newFilters);
 	}
 
-	if (customPath.empty())
-		loadConfigFile(configPath + L"\\config.txt");
-	else
+	if (!customPath.empty())
 		loadConfigFile(customPath);
+	else if (!configPath.empty())
+		loadConfigFile(configPath + L"\\config.txt");
 
 	for (vector<IFilterFactory*>::const_iterator it = factories.cbegin(); it != factories.cend(); it++)
 	{
@@ -370,11 +339,6 @@ void FilterEngine::loadConfigFile(const wstring& path)
 
 	// restore channels selected in outer configuration file
 	currentChannelNames = savedChannelNames;
-}
-
-void FilterEngine::watchRegistryKey(const std::wstring& key)
-{
-	watchRegistryKeys.insert(key);
 }
 
 #pragma AVRT_CODE_BEGIN
@@ -560,65 +524,28 @@ unsigned long __stdcall FilterEngine::notificationThread(void* parameter)
 	HANDLE notificationHandle = FindFirstChangeNotificationW(
 		engine->configPath.c_str(), true, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
 	if (notificationHandle == INVALID_HANDLE_VALUE)
-		notificationHandle = NULL;
-
-	HANDLE registryEvent = CreateEventW(NULL, true, false, NULL);
-
-	HANDLE handles[3] = {engine->shutdownEvent, notificationHandle, registryEvent};
-	while (true)
 	{
-		vector<HKEY> keyHandles;
-		for (auto it = engine->watchRegistryKeys.begin(); it != engine->watchRegistryKeys.end(); it++)
-		{
-			try
-			{
-				HKEY keyHandle = RegistryHelper::openKey(*it, KEY_NOTIFY | KEY_WOW64_64KEY);
-				keyHandles.push_back(keyHandle);
-				RegNotifyChangeKeyValue(keyHandle, false, REG_NOTIFY_CHANGE_LAST_SET, registryEvent, true);
-			}
-			catch (RegistryException e)
-			{
-				LogFStatic(L"%s", e.getMessage().c_str());
-			}
-		}
+		LogFStatic(L"Can't watch %s for changes: %s", engine->configPath.c_str(),
+			StringHelper::getSystemErrorString(GetLastError()).c_str());
+		return 1;
+	}
 
-		DWORD which = WaitForMultipleObjects(3, handles, false, INFINITE);
+	HANDLE handles[2] = {engine->shutdownEvent, notificationHandle};
+	while (WaitForMultipleObjects(2, handles, false, INFINITE) == WAIT_OBJECT_0 + 1)
+	{
+		FindNextChangeNotification(notificationHandle);
+		// Wait for second event within 10 milliseconds to avoid loading twice
+		WaitForSingleObject(notificationHandle, 10);
 
-		for (auto it = keyHandles.begin(); it != keyHandles.end(); it++)
-		{
-			RegCloseKey(*it);
-		}
-
-		if (which == WAIT_OBJECT_0)
-		{
-			// Shutdown
+		HANDLE loadHandles[2] = {engine->shutdownEvent, engine->loadSemaphore};
+		if (WaitForMultipleObjects(2, loadHandles, false, INFINITE) != WAIT_OBJECT_0 + 1)
 			break;
-		}
-		else
-		{
-			if (which == WAIT_OBJECT_0 + 1)
-			{
-				FindNextChangeNotification(notificationHandle);
-				// Wait for second event within 10 milliseconds to avoid loading twice
-				WaitForMultipleObjects(1, &notificationHandle, false, 10);
-			}
 
-			HANDLE handles[2] = {engine->shutdownEvent, engine->loadSemaphore};
-			DWORD which = WaitForMultipleObjects(2, handles, false, INFINITE);
-			if (which == WAIT_OBJECT_0)
-			{
-				// Shutdown
-				break;
-			}
-
-			engine->loadConfig();
-			FindNextChangeNotification(notificationHandle);
-			ResetEvent(registryEvent);
-		}
+		engine->loadConfig();
+		FindNextChangeNotification(notificationHandle);
 	}
 
 	FindCloseChangeNotification(notificationHandle);
-	CloseHandle(registryEvent);
 
 	return 0;
 }
