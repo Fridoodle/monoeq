@@ -198,7 +198,8 @@ Test("popup", () =>
             Equal("gone", (string)Find<ComboBox>("Microphone profile").SelectedItem!);
             Equal(true, store.Read().SequenceEqual(devices));
             choice.SelectedItem = "rew";
-            Find<CheckBox>("Microphone bypass").Checked = true;
+            Equal(true, Find<CheckBox>("Microphone on").Checked);
+            Find<CheckBox>("Microphone on").Checked = false;
             devices = [devices[0] with { Profile = "rew" }, devices[1] with { Bypass = true }];
             Equal(true, store.Read().SequenceEqual(devices));
             choice.SelectedIndex = 0;

@@ -11,7 +11,7 @@ internal sealed class Popup : Form
         public readonly Kind Kind = kind;
         public readonly string Title = kind == Kind.Mic ? "Microphone" : "Headset";
         public readonly MonoComboBox Profile = new();
-        public readonly MonoToggle Bypass = new();
+        public readonly MonoToggle Active = new();
         public readonly Label Warning = new();
         public IReadOnlyList<(string Id, string Name)> Connected = [];
         public Device? Device;
@@ -51,13 +51,13 @@ internal sealed class Popup : Form
             StyleCombo(side.Profile);
             side.Profile.AccessibleName = side.Title + " profile";
             home.Add(new Card("Profile", side.Profile, 200));
-            side.Bypass.AccessibleName = side.Title + " bypass";
-            home.Add(new Card("Bypass", side.Bypass));
+            side.Active.AccessibleName = side.Title + " on";
+            home.Add(new Card("On", side.Active));
             if (side == mic) home.Add(new Card("Level", level, 200));
             home.Add(new ButtonRow(MakeButton("Details", () => ShowDetails(side)), MakeButton("Import…", () => PickFile(side))));
             home.Add(side.Warning, 6);
             side.Profile.SelectedIndexChanged += (_, _) => Choose(side, side.Profile);
-            side.Bypass.CheckedChanged += (_, _) => { if (!filling && side.Device is { } d) Apply(side, d with { Bypass = side.Bypass.Checked }); };
+            side.Active.CheckedChanged += (_, _) => { if (!filling && side.Device is { } d) Apply(side, d with { Bypass = !side.Active.Checked }); };
         }
         homeFeedback.ForeColor = Look.Muted; home.Add(homeFeedback, 10);
 
@@ -187,8 +187,8 @@ internal sealed class Popup : Form
             foreach (var side in new[] { headset, mic })
             {
                 FillProfiles(side.Profile, side);
-                side.Bypass.Checked = side.Device?.Bypass ?? false;
-                side.Bypass.Enabled = side.Device != null;
+                side.Active.Checked = side.Device is { Bypass: false };
+                side.Active.Enabled = side.Device != null;
                 side.Warning.Text = Warning(side, out _);
             }
             title.Text = open.Title;
@@ -243,6 +243,7 @@ internal sealed class Popup : Form
             try { eq = store.Load(side.Kind, d.Profile); }
             catch (FileNotFoundException) { problem ??= "The file of this profile is missing. The sound is unchanged."; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException) { problem ??= e.Message + " The sound is unchanged."; }
+        if (d.Bypass) problem ??= "Switched off. The sound is unchanged.";
         return problem ?? "";
     }
 
