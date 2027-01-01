@@ -21,7 +21,7 @@ function Add-Licence([string]$name, [string[]]$files) {
 	foreach ($file in $files) { [void]$notices.AppendLine([IO.File]::ReadAllText((Resolve-Path $file))) }
 }
 [void]$notices.AppendLine([IO.File]::ReadAllText("$PSScriptRoot\installer\notice.txt"))
-Add-Licence 'GNU General Public License, version 3' installer\GPL-3.0.txt
+Add-Licence 'GNU General Public License, version 3' LICENSE
 Add-Licence 'GNU General Public License, version 2 (Equalizer APO, FFTW)' engine\License.txt
 Add-Licence 'FFTW' engine\build\_deps\fftw-src\COPYRIGHT
 Add-Licence 'RNNoise' bench\third_party\rnnoise-xiph\COPYING
